@@ -87,6 +87,7 @@ export interface StoreSettingsRecord {
   registeredAddress?: string;
   operatingHours?: string;
   logoUrl?: string;
+  customPrintStudio?: any;
   [key: string]: any;
 }
 
@@ -261,6 +262,7 @@ export class CmsRepository {
         pixelId: String(raw?.metaBusiness?.pixelId || '').replace(/[^0-9a-zA-Z_-]/g, '').trim(),
         capiEnabled: Boolean(raw?.metaBusiness?.capiEnabled),
       },
+      customPrintStudio: raw?.customPrintStudio ?? base.customPrintStudio,
     };
     return merged;
   }

@@ -370,6 +370,7 @@ export class PaymentService {
       });
 
       for (const it of order.items) {
+        if (it.isCustomDesign) continue;
         try {
           await inventoryRepository.commitReservation(it.variantId, it.quantity, order.id);
         } catch (err: any) {
@@ -697,6 +698,7 @@ export class PaymentService {
           }
 
           for (const it of order!.items) {
+            if (it.isCustomDesign) continue;
             try {
               await inventoryRepository.commitReservation(it.variantId, it.quantity, order!.id);
             } catch (err: any) {
@@ -737,6 +739,7 @@ export class PaymentService {
         }
 
         for (const it of order.items) {
+          if (it.isCustomDesign) continue;
           try {
             await inventoryRepository.releaseReservation(it.variantId, it.quantity, order.id, 'Payment failed via webhook');
           } catch {}

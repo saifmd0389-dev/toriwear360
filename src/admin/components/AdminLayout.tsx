@@ -33,6 +33,7 @@ import {
   FileSpreadsheet,
   BellRing,
   FolderTree,
+  Palette,
 } from 'lucide-react';
 
 import { useFinance } from '../context/FinanceContext';
@@ -60,6 +61,7 @@ import { StaffPermissionsView } from './StaffPermissionsView';
 import { AuditSecurityView } from './AuditSecurityView';
 import { SettingsView } from './SettingsView';
 import { AIDesignLabView } from './AIDesignLabView';
+import { CustomPngGalleryView } from './CustomPngGalleryView';
 import { GlobalSearchModal } from './GlobalSearchModal';
 import { AdminAccountSecurityModal } from './AdminAccountSecurityModal';
 import { AdminAccessGateway } from './AdminAccessGateway';
@@ -159,6 +161,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     { id: 'SUPER_ADMIN', label: 'Super Admin Control', icon: Crown, permission: 'superadmin.view' },
     { id: 'ACCOUNT_SECURITY', label: 'My Account & Security', icon: ShieldCheck },
     { id: 'AI_DESIGN_LAB', label: 'AI Design Lab', icon: Sparkles, permission: 'ai.view' },
+    { id: 'CUSTOM_GALLERY', label: 'Custom PNG Gallery', icon: Palette, permission: 'products.view' },
     { id: 'PRODUCTS', label: 'Products Vault', icon: Package, permission: 'products.view' },
     { id: 'CATEGORIES', label: 'Categories', icon: FolderTree, permission: 'products.view' },
     { id: 'INVENTORY', label: 'Inventory & Stock', icon: Boxes, permission: 'inventory.view', badge: lowStockCount },
@@ -487,6 +490,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           {currentView === 'APPROVALS' && <StaffApprovalsView />}
           {currentView === 'COMMUNICATION' && <InternalCommunicationView />}
           {currentView === 'AI_DESIGN_LAB' && <AIDesignLabView />}
+          {currentView === 'CUSTOM_GALLERY' && <CustomPngGalleryView />}
           {currentView === 'PRODUCTS' && <ProductsView />}
           {currentView === 'CATEGORIES' && <CategoryManagementView />}
           {currentView === 'INVENTORY' && <InventoryView />}

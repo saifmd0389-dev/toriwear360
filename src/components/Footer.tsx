@@ -17,6 +17,7 @@ interface FooterProps {
   onOpenTrackOrder: () => void;
   onOpenStory: () => void;
   onOpenContact: () => void;
+  onOpenAdmin?: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -27,6 +28,7 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenTrackOrder,
   onOpenStory,
   onOpenContact,
+  onOpenAdmin,
 }) => {
   const [footerCms, setFooterCms] = useState(() => loadFrontPageCmsData().footer);
   const [contactConfig, setContactConfig] = useState<StoreContactConfig | null>(null);
@@ -408,9 +410,19 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
 
           <div className="flex items-center gap-3">
+            {onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="flex items-center gap-1.5 text-neutral-500 hover:text-white transition px-3 py-1.5 rounded-lg bg-neutral-900/70 border border-neutral-800/80 cursor-pointer"
+              >
+                <Lock className="w-3 h-3" />
+                <span>Admin</span>
+              </button>
+            )}
             <button
               onClick={scrollToTop}
-              className="flex items-center gap-1.5 hover:text-white transition px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800"
+              className="flex items-center gap-1.5 hover:text-white transition px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800 cursor-pointer"
             >
               <span>BACK TO TOP</span>
               <ArrowUp className="w-3.5 h-3.5" />

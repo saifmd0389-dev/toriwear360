@@ -585,7 +585,17 @@ export const apiClient = {
   // Orders & Payment Security APIs (Phase 4)
   // ==========================================
   async calculateOrderQuote(quotePayload: {
-    items: Array<{ productId: string; variantId?: string; size?: string; color?: string; quantity: number }>;
+    items: Array<{
+      productId: string;
+      variantId?: string;
+      size?: string;
+      color?: string;
+      quantity: number;
+      isCustomDesign?: boolean;
+      customDesignUrl?: string;
+      customPlacement?: string;
+      customPrintSize?: string;
+    }>;
     couponCode?: string;
     shippingPincode?: string;
     state?: string;
@@ -617,6 +627,182 @@ export const apiClient = {
       return json;
     } catch (err: any) {
       return { success: false, error: err.message || 'Order creation failed' };
+    }
+  },
+
+  async uploadCustomPngDesign(payload: {
+    dataUrl: string;
+    filename?: string;
+    sessionId?: string;
+  }): Promise<ApiResponse<{
+    url: string;
+    filename: string;
+    width: number;
+    height: number;
+    hasAlpha: boolean;
+    sizeBytes: number;
+    contentType: string;
+  }>> {
+    try {
+      const res = await fetch(`${API_BASE}/custom-designs/upload`, {
+        method: 'POST',
+        headers: getCustomerHeaders(),
+        body: JSON.stringify(payload),
+      });
+      return await res.json();
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to upload PNG artwork.' };
+    }
+  },
+
+  async getCustomDesignConfig(): Promise<ApiResponse<{
+    tiers: Array<{
+      productId: string;
+      name: string;
+      fitStyle: string;
+      gsm?: number;
+      gsmLabel: string;
+      unitPrice: number;
+      department: 'MEN' | 'KIDS';
+      allowedSizes: string[];
+      description: string;
+      enabled?: boolean;
+    }>;
+    colors: Array<{
+      name: string;
+      hex: string;
+      teeFill?: string;
+      teeStroke?: string;
+      enabled?: boolean;
+    }>;
+    placements: string[];
+    printSizes?: Array<{
+      id: string;
+      name: string;
+      dimensions: string;
+      price: number;
+      previewScale: number;
+      enabled?: boolean;
+    }>;
+    showcaseEnabled: boolean;
+    approvedGallery: Array<{
+      id: string;
+      title: string;
+      designUrl: string;
+      customerDisplayName: string;
+      fitStyle?: string;
+      color?: string;
+      placement?: string;
+      printSize?: string;
+      status: 'APPROVED' | 'FEATURED';
+      createdAt: string;
+    }>;
+  }>> {
+    try {
+      const res = await fetch(`${API_BASE}/custom-designs/config`);
+      return await res.json();
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to fetch custom studio config.' };
+    }
+  },
+
+  async getAdminCustomDesignStudio(adminToken?: string | null): Promise<ApiResponse<any>> {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+      const res = await fetch(`${API_BASE}/admin/custom-designs/studio`, { headers });
+      if (res.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('tori-admin-session-expired'));
+      }
+      return await res.json();
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to load custom studio data.' };
+    }
+  },
+
+  async updateAdminCustomDesignConfig(
+    payload: {
+      tiers: any[];
+      colors: any[];
+      placements: string[];
+      printSizes?: any[];
+      showcaseEnabled: boolean;
+    },
+    adminToken?: string | null
+  ): Promise<ApiResponse<any>> {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+      const res = await fetch(`${API_BASE}/admin/custom-designs/config`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('tori-admin-session-expired'));
+      }
+      return await res.json();
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to save custom pricing & colors.' };
+    }
+  },
+
+  async moderateAdminCustomSubmission(
+    submissionId: string,
+    payload: {
+      status?: 'PENDING_REVIEW' | 'APPROVED' | 'FEATURED' | 'HIDDEN';
+      title?: string;
+      customerDisplayName?: string;
+      fitStyle?: string;
+      color?: string;
+      placement?: string;
+    },
+    adminToken?: string | null
+  ): Promise<ApiResponse<any>> {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+      const res = await fetch(`${API_BASE}/admin/custom-designs/submissions/${encodeURIComponent(submissionId)}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('tori-admin-session-expired'));
+      }
+      return await res.json();
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to update submission.' };
+    }
+  },
+
+  async addAdminCustomGalleryEntry(
+    payload: {
+      designUrl: string;
+      filename?: string;
+      title: string;
+      customerDisplayName: string;
+      fitStyle?: string;
+      color?: string;
+      placement?: string;
+      status?: 'PENDING_REVIEW' | 'APPROVED' | 'FEATURED' | 'HIDDEN';
+    },
+    adminToken?: string | null
+  ): Promise<ApiResponse<any>> {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+      const res = await fetch(`${API_BASE}/admin/custom-designs/gallery`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('tori-admin-session-expired'));
+      }
+      return await res.json();
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to add gallery design.' };
     }
   },
 

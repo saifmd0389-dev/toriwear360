@@ -193,6 +193,13 @@ export interface OrderItem {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  isCustomDesign?: boolean;
+  customDesignUrl?: string;
+  customDesignFilename?: string;
+  customPlacement?: string;
+  customPrintSize?: string;
+  customFitStyle?: string;
+  customNotes?: string;
 }
 
 export interface AdminOrder {
@@ -225,6 +232,8 @@ export interface AdminOrder {
   trackingNumber?: string;
   awbNumber?: string;
   estimatedDelivery: string;
+  isCustomOrder?: boolean;
+  orderType?: string;
   timeline: {
     title: string;
     timestamp: string;

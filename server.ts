@@ -1202,6 +1202,8 @@ async function startServer() {
     // Explicit production SPA routes for the private admin gateway & login subroutes
     const adminRoutePatterns = Array.from(
       new Set([
+        '/admin',
+        '/admin/*',
         '/tori-ops-gateway',
         '/tori-ops-gateway/*',
         serverAdminPath,

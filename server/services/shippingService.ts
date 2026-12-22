@@ -337,6 +337,7 @@ export class ShippingService {
     // 7. Automated Inventory Restock on RTO Delivered / Shipment Cancelled
     if (shouldRestockInventory) {
       for (const it of order.items) {
+        if (it.isCustomDesign) continue;
         try {
           await inventoryRepository.restoreStock(
             it.variantId,

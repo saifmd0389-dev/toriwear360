@@ -12,6 +12,9 @@ import {
   Send,
   MapPin,
   User,
+  Sparkles,
+  Download,
+  ExternalLink,
 } from 'lucide-react';
 
 import { getSessionToken } from '../services/platformService';
@@ -23,6 +26,12 @@ function getAdminAuthHeaders(): HeadersInit {
     headers['Authorization'] = `Bearer ${token}`;
   }
   return headers;
+}
+
+function ordFilenameSafe(orderNum?: string): string {
+  return String(orderNum || 'custom-design')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .toLowerCase() || 'custom-design';
 }
 
 export const OrdersView: React.FC = () => {
@@ -47,6 +56,22 @@ export const OrdersView: React.FC = () => {
   const [labelViewerHtml, setLabelViewerHtml] = useState<string | null>(null);
   const [loadingLabel, setLoadingLabel] = useState(false);
   const [shipmentActionLoading, setShipmentActionLoading] = useState(false);
+  const [previewPngItem, setPreviewPngItem] = useState<{
+    url: string;
+    filename: string;
+    title: string;
+  } | null>(null);
+
+  const isSpecialCustomOrder = (ord?: AdminOrder | null): boolean => {
+    if (!ord) return false;
+    return Boolean(
+      ord.isCustomOrder ||
+        ord.orderType === 'SPECIAL_CUSTOM_MODIFICATION' ||
+        (ord.items || []).some((it) => it.isCustomDesign || it.customDesignUrl)
+    );
+  };
+
+  const specialCustomCount = orders.filter((o) => isSpecialCustomOrder(o)).length;
 
   const openAuthenticatedLabel = async (awb: string) => {
     try {
@@ -215,6 +240,9 @@ export const OrdersView: React.FC = () => {
                     (o.trackingNumber && o.trackingNumber.toLowerCase().includes(q));
       if (!match) return false;
     }
+    if (statusTab === 'CUSTOM_MODIFICATION') {
+      return isSpecialCustomOrder(o);
+    }
     if (statusTab !== 'ALL' && o.shippingStatus !== statusTab) return false;
     return true;
   });
@@ -260,11 +288,21 @@ export const OrdersView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-xs">
-          <span className="px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-300">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+          <span className="px-2.5 py-1 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-300 tabular-nums">
             Total Orders: <strong className="text-white">{orders.length}</strong>
           </span>
-          <span className="px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-400">
+          {specialCustomCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setStatusTab('CUSTOM_MODIFICATION')}
+              className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200/80 border border-amber-300 text-amber-900 font-semibold flex items-center gap-1.5 cursor-pointer tabular-nums transition"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-700" />
+              <span>Special / Custom Prints: <strong>{specialCustomCount}</strong></span>
+            </button>
+          )}
+          <span className="px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-600 tabular-nums">
             Pending Dispatch: <strong>{orders.filter(o => o.shippingStatus === 'PROCESSING' || o.shippingStatus === 'CONFIRMED').length}</strong>
           </span>
         </div>
@@ -274,6 +312,7 @@ export const OrdersView: React.FC = () => {
       <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-neutral-800 text-xs">
         {[
           { key: 'ALL', label: 'All Orders' },
+          { key: 'CUSTOM_MODIFICATION', label: `Special / Custom Prints (${specialCustomCount})`, isSpecialTab: true },
           { key: 'NEW', label: 'New' },
           { key: 'CONFIRMED', label: 'Confirmed' },
           { key: 'PROCESSING', label: 'Processing' },
@@ -288,8 +327,12 @@ export const OrdersView: React.FC = () => {
             onClick={() => setStatusTab(tab.key)}
             className={`px-3 py-1.5 rounded-lg whitespace-nowrap font-medium transition-colors cursor-pointer ${
               statusTab === tab.key
-                ? 'bg-red-600 text-white shadow-sm'
-                : 'text-neutral-400 hover:text-white bg-neutral-900'
+                ? tab.isSpecialTab
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-red-600 text-white shadow-sm'
+                : tab.isSpecialTab && specialCustomCount > 0
+                  ? 'bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100'
+                  : 'text-neutral-400 hover:text-white bg-neutral-900'
             }`}
           >
             {tab.label}
@@ -328,14 +371,27 @@ export const OrdersView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-800/60 font-sans">
-              {filtered.map((ord) => (
+              {filtered.map((ord) => {
+                const isCustom = isSpecialCustomOrder(ord);
+                const customItems = (ord.items || []).filter((it) => it.isCustomDesign || it.customDesignUrl);
+                return (
                 <tr 
                   key={ord.orderId}
                   onClick={() => setSelectedOrder(ord)}
-                  className="hover:bg-neutral-800/40 transition-colors cursor-pointer group"
+                  className={`transition-colors cursor-pointer group ${
+                    isCustom
+                      ? 'bg-amber-50/85 hover:bg-amber-100/80 border-l-4 border-l-amber-500'
+                      : 'hover:bg-neutral-800/40'
+                  }`}
                 >
-                  <td className="p-3.5 pl-4 font-mono font-bold text-red-400 group-hover:text-red-300">
-                    {ord.orderNumber}
+                  <td className="p-3.5 pl-4 font-mono font-bold text-red-600 group-hover:text-red-500">
+                    <div>{ord.orderNumber}</div>
+                    {isCustom && (
+                      <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[9px] font-mono font-bold uppercase tracking-wider text-amber-900">
+                        <Sparkles className="w-2.5 h-2.5 text-amber-700" />
+                        Special · Custom Mod
+                      </span>
+                    )}
                   </td>
                   <td className="p-3.5 font-mono text-neutral-400">
                     {ord.date}
@@ -345,21 +401,32 @@ export const OrdersView: React.FC = () => {
                     <div className="text-[11px] text-neutral-400">{ord.shippingAddress.city}, {ord.shippingAddress.state}</div>
                   </td>
                   <td className="p-3.5">
-                    <span className="text-neutral-300">{ord.items.length} {ord.items.length === 1 ? 'item' : 'items'}</span>
-                    <div className="text-[10px] text-neutral-500 font-mono">
-                      {ord.items.map(i => `${i.size}`).join(', ')}
+                    <div className="flex items-center gap-2">
+                      {customItems[0]?.customDesignUrl && (
+                        <img
+                          src={customItems[0].customDesignUrl}
+                          alt="Custom PNG"
+                          className="w-8 h-8 rounded border border-amber-300 bg-white object-contain p-0.5 shrink-0"
+                        />
+                      )}
+                      <div>
+                        <span className="text-neutral-300">{ord.items.length} {ord.items.length === 1 ? 'item' : 'items'}</span>
+                        <div className="text-[10px] text-neutral-500 font-mono">
+                          {ord.items.map(i => `${i.size}`).join(', ')}
+                        </div>
+                      </div>
                     </div>
                   </td>
-                  <td className="p-3.5 font-mono font-bold text-white">
+                  <td className="p-3.5 font-mono font-bold text-white tabular-nums">
                     ₹{ord.total.toLocaleString('en-IN')}
                   </td>
                   <td className="p-3.5">
                     <span className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase font-semibold ${
                       ord.paymentStatus === 'PAID'
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                        ? 'bg-emerald-500/10 text-emerald-700 border border-emerald-500/30'
                         : ord.paymentStatus === 'REFUNDED'
-                        ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20'
-                        : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                        ? 'bg-purple-500/10 text-purple-700 border border-purple-500/30'
+                        : 'bg-amber-500/10 text-amber-800 border border-amber-500/30'
                     }`}>
                       {ord.paymentMethod} • {ord.paymentStatus}
                     </span>
@@ -367,14 +434,14 @@ export const OrdersView: React.FC = () => {
                   <td className="p-3.5">
                     <span className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase font-semibold ${
                       ord.shippingStatus === 'DELIVERED'
-                        ? 'bg-emerald-500/10 text-emerald-400'
+                        ? 'bg-emerald-500/10 text-emerald-700'
                         : ord.shippingStatus === 'SHIPPED'
-                        ? 'bg-blue-500/10 text-blue-400'
+                        ? 'bg-blue-500/10 text-blue-700'
                         : ord.shippingStatus === 'CANCELLED'
-                        ? 'bg-red-500/10 text-red-400'
+                        ? 'bg-red-500/10 text-red-700'
                         : ord.shippingStatus === 'RETURN_REQUESTED'
-                        ? 'bg-orange-500/10 text-orange-400'
-                        : 'bg-yellow-500/10 text-yellow-400'
+                        ? 'bg-orange-500/10 text-orange-700'
+                        : 'bg-yellow-500/10 text-yellow-800'
                     }`}>
                       {ord.shippingStatus}
                     </span>
@@ -387,7 +454,8 @@ export const OrdersView: React.FC = () => {
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -403,11 +471,17 @@ export const OrdersView: React.FC = () => {
             {/* Drawer Header */}
             <div className="p-5 border-b border-neutral-800 bg-[#181824] flex items-center justify-between sticky top-0 z-10">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base font-bold text-white font-mono">{selectedOrder.orderNumber}</h2>
-                  <span className="text-xs px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-mono font-medium">
+                  <span className="text-xs px-2 py-0.5 rounded bg-blue-500/10 text-blue-600 font-mono font-medium">
                     {selectedOrder.shippingStatus}
                   </span>
+                  {isSpecialCustomOrder(selectedOrder) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-900">
+                      <Sparkles className="w-3 h-3 text-amber-700" />
+                      Special Order · Modification
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-neutral-400 mt-0.5">Placed on {selectedOrder.date}</p>
               </div>
@@ -437,14 +511,14 @@ export const OrdersView: React.FC = () => {
                         <button
                           disabled={shipmentActionLoading}
                           onClick={() => handleSchedulePickup(selectedOrder.trackingNumber!)}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
                         >
                           Request Pickup
                         </button>
                         <button
                           disabled={shipmentActionLoading}
                           onClick={() => handleCancelManifestedShipment(selectedOrder)}
-                          className="px-2.5 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 border border-red-500/30 text-red-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          className="px-2.5 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 border border-red-500/30 text-red-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
                         >
                           Cancel Shipment
                         </button>
@@ -472,6 +546,107 @@ export const OrdersView: React.FC = () => {
 
             {/* Drawer Content */}
             <div className="p-6 space-y-6 flex-1">
+              {/* Special Modification Callout & Custom PNG Artwork Print Specs */}
+              {isSpecialCustomOrder(selectedOrder) && (
+                <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-amber-900">
+                        <Sparkles className="w-4 h-4 text-amber-700" />
+                        <span>SPECIAL ORDER · CUSTOM PNG PRINT MODIFICATION</span>
+                      </div>
+                      <p className="text-xs text-amber-900/90 mt-1">
+                        Customer uploaded custom PNG print artwork. Inspect artwork specs and placement notes below before printing & dispatch.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {selectedOrder.items
+                      .filter((it) => it.isCustomDesign || it.customDesignUrl)
+                      .map((it, idx) => {
+                        const pngUrl = it.customDesignUrl || it.image;
+                        const pngName = it.customDesignFilename || `${ordFilenameSafe(selectedOrder.orderNumber)}-${idx + 1}.png`;
+                        return (
+                          <div
+                            key={`${it.sku}-custom-${idx}`}
+                            className="rounded-lg border border-amber-300 bg-white p-3 flex flex-col sm:flex-row sm:items-center gap-3.5"
+                          >
+                            <div
+                              onClick={() =>
+                                pngUrl &&
+                                setPreviewPngItem({
+                                  url: pngUrl,
+                                  filename: pngName,
+                                  title: `${it.productName} (${it.size} · ${it.color})`,
+                                })
+                              }
+                              className="w-20 h-20 rounded-lg border border-amber-200 bg-[linear-gradient(45deg,#e2e8f0_25%,transparent_25%),linear-gradient(-45deg,#e2e8f0_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#e2e8f0_75%),linear-gradient(-45deg,transparent_75%,#e2e8f0_75%)] bg-[length:12px_12px] bg-[position:0_0,0_6px,6px_-6px,-6px_0] flex items-center justify-center shrink-0 overflow-hidden cursor-pointer"
+                              title="Click to inspect full PNG"
+                            >
+                              {pngUrl && (
+                                <img
+                                  src={pngUrl}
+                                  alt={pngName}
+                                  className="w-full h-full object-contain p-1"
+                                />
+                              )}
+                            </div>
+
+                            <div className="flex-1 min-w-0 space-y-1 text-xs">
+                              <div className="font-bold text-slate-900 truncate">{it.productName}</div>
+                              <div className="font-mono text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                                <span>Fit: <strong>{it.customFitStyle || 'Custom Blank'}</strong></span>
+                                <span>Placement: <strong>{it.customPlacement || 'Front Oversized'}</strong></span>
+                                {it.customPrintSize && (
+                                  <span>Design Size: <strong>{it.customPrintSize}</strong></span>
+                                )}
+                                <span>Size/Color: <strong>{it.size} / {it.color}</strong></span>
+                                <span>Qty: <strong>{it.quantity}</strong></span>
+                              </div>
+                              <div className="font-mono text-[11px] text-slate-500 truncate">
+                                File: {pngName}
+                              </div>
+                              {it.customNotes && (
+                                <div className="mt-1 px-2.5 py-1.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                                  <strong>Instructions:</strong> {it.customNotes}
+                                </div>
+                              )}
+                            </div>
+
+                            {pngUrl && (
+                              <div className="flex sm:flex-col gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewPngItem({
+                                      url: pngUrl,
+                                      filename: pngName,
+                                      title: `${it.productName} (${it.size} · ${it.color})`,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <span>Preview PNG</span>
+                                </button>
+                                <a
+                                  href={pngUrl}
+                                  download={pngName}
+                                  className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Download PNG</span>
+                                </a>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
               {/* Dispatch Status Updater Bar */}
               <div className="p-4 rounded-xl bg-neutral-900/80 border border-neutral-800 space-y-3">
                 <div className="flex items-center justify-between">
@@ -555,13 +730,26 @@ export const OrdersView: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-neutral-800">
                       {selectedOrder.items.map((it, idx) => (
-                        <tr key={`${it.sku}-${idx}`} className="hover:bg-neutral-800/30">
+                        <tr key={`${it.sku}-${idx}`} className={it.isCustomDesign ? 'bg-amber-50/70' : 'hover:bg-neutral-800/30'}>
                           <td className="p-3">
                             <div className="flex items-center gap-2.5">
-                              <img src={it.image} alt={it.productName} className="w-9 h-9 rounded object-cover bg-neutral-800" />
+                              <img
+                                src={it.customDesignUrl || it.image}
+                                alt={it.productName}
+                                className={`w-9 h-9 rounded bg-neutral-800 ${it.isCustomDesign ? 'object-contain p-0.5 border border-amber-300' : 'object-cover'}`}
+                              />
                               <div>
-                                <div className="font-semibold text-white">{it.productName}</div>
-                                <div className="text-[10px] text-neutral-500 font-mono">{it.sku}</div>
+                                <div className="font-semibold text-white flex items-center gap-1.5 flex-wrap">
+                                  <span>{it.productName}</span>
+                                  {it.isCustomDesign && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[9px] font-mono uppercase text-amber-900">
+                                      Custom PNG Print
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-neutral-500 font-mono">
+                                  {it.sku}{it.customPlacement ? ` · ${it.customPlacement}` : ''}
+                                </div>
                               </div>
                             </div>
                           </td>
@@ -788,7 +976,14 @@ export const OrdersView: React.FC = () => {
               <tbody>
                 {selectedOrder.items.map((it, idx) => (
                   <tr key={`${it.sku}-${idx}`} className="border-b">
-                    <td className="p-2 border font-medium">{it.productName}</td>
+                    <td className="p-2 border font-medium">
+                      {it.productName}
+                      {it.isCustomDesign && (
+                        <span className="block text-[10px] text-amber-800 font-mono">
+                          [Special Custom PNG Print · {it.customPlacement || 'Front Oversized'}]
+                        </span>
+                      )}
+                    </td>
                     <td className="p-2 border font-mono">{it.size}</td>
                     <td className="p-2 border font-mono">{it.quantity}</td>
                     <td className="p-2 border font-mono text-right">₹{Math.round(it.unitPrice * 0.952)}</td>
@@ -1044,6 +1239,57 @@ export const OrdersView: React.FC = () => {
                 title="Shipping Label"
                 className="w-full h-full border-0"
               />
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Full-Resolution Custom PNG Inspection Lightbox */}
+      {previewPngItem && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in"
+          onClick={() => setPreviewPngItem(null)}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+              <div className="min-w-0">
+                <div className="text-xs font-mono uppercase tracking-wider text-amber-800 font-bold">
+                  Custom Print PNG Artwork
+                </div>
+                <div className="text-sm font-bold text-slate-900 truncate">{previewPngItem.title}</div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewPngItem.url}
+                  download={previewPngItem.filename}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download PNG</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPngItem(null)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 flex items-center justify-center min-h-[340px] max-h-[75vh] overflow-auto bg-[linear-gradient(45deg,#e2e8f0_25%,transparent_25%),linear-gradient(-45deg,#e2e8f0_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#e2e8f0_75%),linear-gradient(-45deg,transparent_75%,#e2e8f0_75%)] bg-[length:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0]">
+              <img
+                src={previewPngItem.url}
+                alt={previewPngItem.filename}
+                className="max-w-full max-h-[65vh] object-contain"
+              />
+            </div>
+
+            <div className="px-5 py-2.5 border-t border-slate-200 bg-slate-50 text-[11px] font-mono text-slate-600 flex items-center justify-between">
+              <span>File: {previewPngItem.filename}</span>
+              <span>PNG Transparency Preserved</span>
             </div>
           </div>
         </div>

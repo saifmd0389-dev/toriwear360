@@ -11,11 +11,23 @@ import {
 import { couponRepository } from '../repositories/couponRepository';
 import { inventoryRepository } from '../repositories/inventoryRepository';
 import { productRepository } from '../repositories/productRepository';
+import { cmsRepository } from '../repositories/cmsRepository';
 import { financeRepository } from '../repositories/financeRepository';
 import { auditRepository } from '../repositories/auditRepository';
 import { withTransaction } from '../../database/transactions';
 import { dispatchOrderNotificationSafe } from './notifications/orderNotificationService';
 import { normalizeOrderPhoneToE164 } from './notifications/orderWhatsAppTemplates';
+import {
+  buildCustomPrintSku,
+  buildCustomPrintVariantId,
+  getCustomPrintTier,
+  isCustomPrintProductId,
+  isValidCustomDesignUrl,
+  normalizeCustomColor,
+  normalizeCustomPlacement,
+  normalizeCustomPrintStudioConfig,
+  resolveCustomPrintSize,
+} from './customPrintConfig';
 
 export interface CreateOrderItemInput {
   productId: string;
@@ -23,6 +35,13 @@ export interface CreateOrderItemInput {
   size: string;
   color?: string;
   quantity: number;
+  isCustomDesign?: boolean;
+  customDesignUrl?: string;
+  customDesignFilename?: string;
+  customPlacement?: string;
+  customPrintSize?: string;
+  customFitStyle?: string;
+  customNotes?: string;
 }
 
 export interface CreateOrderInput {
@@ -46,6 +65,13 @@ export interface CalculateQuoteInput {
     size?: string;
     color?: string;
     quantity: number;
+    isCustomDesign?: boolean;
+    customDesignUrl?: string;
+    customDesignFilename?: string;
+    customPlacement?: string;
+    customPrintSize?: string;
+    customFitStyle?: string;
+    customNotes?: string;
   }>;
   couponCode?: string;
   shippingPincode?: string;
@@ -68,6 +94,13 @@ export interface VerifiedQuoteItem {
   image: string;
   inStock: boolean;
   availableStock: number;
+  isCustomDesign?: boolean;
+  customDesignUrl?: string;
+  customDesignFilename?: string;
+  customPlacement?: string;
+  customPrintSize?: string;
+  customFitStyle?: string;
+  customNotes?: string;
 }
 
 export interface OrderQuote {
@@ -173,7 +206,72 @@ export class OrderService {
       lineTotal: number;
     }> = [];
 
+    const storeSettings = await cmsRepository.getStoreSettings();
+    const studioConfig = normalizeCustomPrintStudioConfig(storeSettings?.customPrintStudio);
+
     for (const reqItem of input.items) {
+      const customTier = isCustomPrintProductId(reqItem.productId, studioConfig)
+        ? getCustomPrintTier(reqItem.productId, studioConfig)
+        : null;
+
+      if (customTier) {
+        if (customTier.enabled === false) {
+          return { success: false, error: `Custom print option "${customTier.fitStyle}" is currently unavailable.` };
+        }
+        const cleanQty = Math.max(1, Math.min(10, Math.round(Number(reqItem.quantity) || 1)));
+        const resolvedSize = customTier.allowedSizes.includes(String(reqItem.size || '').trim())
+          ? String(reqItem.size).trim()
+          : customTier.allowedSizes[2] || customTier.allowedSizes[0];
+        const resolvedColor = normalizeCustomColor(reqItem.color, studioConfig);
+        const resolvedPlacement = normalizeCustomPlacement(reqItem.customPlacement, studioConfig);
+        const resolvedPrintSize = resolveCustomPrintSize(reqItem.customPrintSize, studioConfig);
+        const printSizeSurcharge = resolvedPrintSize ? resolvedPrintSize.price : 0;
+        const resolvedPrintSizeLabel = resolvedPrintSize
+          ? resolvedPrintSize.dimensions
+            ? `${resolvedPrintSize.name} (${resolvedPrintSize.dimensions})`
+            : resolvedPrintSize.name
+          : undefined;
+        const resolvedFitStyle = String(reqItem.customFitStyle || customTier.fitStyle).trim() || customTier.fitStyle;
+        const cleanNotes = reqItem.customNotes ? String(reqItem.customNotes).trim().slice(0, 500) : undefined;
+        const designUrl = reqItem.customDesignUrl && isValidCustomDesignUrl(reqItem.customDesignUrl)
+          ? reqItem.customDesignUrl.trim()
+          : '';
+        const unitPrice = customTier.unitPrice + printSizeSurcharge;
+        const itemSubtotal = unitPrice * cleanQty;
+        subtotal += itemSubtotal;
+
+        quoteProductsMeta.push({
+          productId: customTier.productId,
+          category: customTier.category,
+          world: customTier.world,
+          department: customTier.department,
+          lineTotal: itemSubtotal,
+        });
+
+        verifiedItems.push({
+          productId: customTier.productId,
+          productName: `${customTier.name} (${resolvedPlacement}${resolvedPrintSize ? ` · ${resolvedPrintSize.name}` : ''})`,
+          variantId: reqItem.variantId || buildCustomPrintVariantId(customTier, resolvedColor, resolvedSize),
+          sku: `${buildCustomPrintSku(customTier, resolvedColor, resolvedSize)}${resolvedPrintSize ? `-${resolvedPrintSize.name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4)}` : ''}`,
+          size: resolvedSize,
+          color: resolvedColor,
+          quantity: cleanQty,
+          unitPrice,
+          totalPrice: itemSubtotal,
+          image: designUrl,
+          inStock: true,
+          availableStock: 99,
+          isCustomDesign: true,
+          customDesignUrl: designUrl || undefined,
+          customDesignFilename: reqItem.customDesignFilename ? String(reqItem.customDesignFilename).trim().slice(0, 120) : undefined,
+          customPlacement: resolvedPlacement,
+          customPrintSize: resolvedPrintSizeLabel,
+          customFitStyle: resolvedFitStyle,
+          customNotes: cleanNotes,
+        });
+        continue;
+      }
+
       const product = await productRepository.findById(reqItem.productId);
       if (!product) {
         return { success: false, error: `Product ID "${reqItem.productId}" not found in catalog.` };
@@ -357,6 +455,14 @@ export class OrderService {
     const orderId = `ord-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
     // 4. Create immutable price snapshots for every item
+    for (const it of quote.items) {
+      if (it.isCustomDesign && !isValidCustomDesignUrl(it.customDesignUrl)) {
+        return { success: false, error: 'Custom PNG print items require an uploaded PNG artwork URL.' };
+      }
+    }
+
+    const hasCustomItems = quote.items.some((it) => Boolean(it.isCustomDesign));
+
     const verifiedItems: OrderItemRecord[] = quote.items.map((it, idx) => ({
       id: `it-${Date.now()}-${idx + 1}`,
       productId: it.productId,
@@ -371,6 +477,13 @@ export class OrderService {
       image: it.image,
       discount: quote.discount > 0 ? Math.round((quote.discount / quote.subtotal) * it.totalPrice) : 0,
       tax: Math.round(it.totalPrice * 0.05),
+      isCustomDesign: it.isCustomDesign,
+      customDesignUrl: it.customDesignUrl,
+      customDesignFilename: it.customDesignFilename,
+      customPlacement: it.customPlacement,
+      customPrintSize: it.customPrintSize,
+      customFitStyle: it.customFitStyle,
+      customNotes: it.customNotes,
     }));
 
     try {
@@ -378,7 +491,7 @@ export class OrderService {
       const isCod = normalizedPaymentMethod === 'COD';
 
       const txResult = await withTransaction(async (tx) => {
-        // 5. Inventory Reservation / Allocation
+        // 5. Inventory Reservation / Allocation (made-to-order custom PNG items skip catalog variant stock locks)
         const heldItems: Array<{ variantId: string; quantity: number }> = [];
 
         tx.onRollback?.(async () => {
@@ -406,6 +519,7 @@ export class OrderService {
         if (isCod) {
           // COD orders allocate/deduct stock immediately
           for (const it of verifiedItems) {
+            if (it.isCustomDesign) continue;
             await inventoryRepository.deductStock(
               it.variantId,
               it.quantity,
@@ -417,6 +531,7 @@ export class OrderService {
         } else {
           // Online payment orders atomically reserve stock with a 15-minute checkout hold
           for (const it of verifiedItems) {
+            if (it.isCustomDesign) continue;
             await inventoryRepository.reserveStock(
               it.variantId,
               it.quantity,
@@ -458,13 +573,16 @@ export class OrderService {
     const fulfillmentStatus: OrderFulfillmentStatus = isCod ? 'CONFIRMED' : 'PENDING_PAYMENT';
 
     // 9. Initial timeline (courier & AWB remain unassigned until manifested via logistics carrier)
+    const specialNotePrefix = hasCustomItems
+      ? '[SPECIAL ORDER · CUSTOM PNG PRINT MODIFICATION] '
+      : '';
     const timeline: OrderTimelineRecord[] = [
       {
         status: isCod ? 'CONFIRMED' : 'PENDING_PAYMENT',
         timestamp: new Date().toISOString(),
         description: isCod
-          ? `Cash on Delivery order placed & verified (₹${quote.total}).`
-          : `Order created. Inventory reserved for 15 minutes awaiting payment (₹${quote.total}).`,
+          ? `${specialNotePrefix}Cash on Delivery order placed & verified (₹${quote.total}).`
+          : `${specialNotePrefix}Order created awaiting payment (₹${quote.total}).`,
         actorId: input.customerId || 'GUEST',
         actorName: input.customerName,
       },
@@ -502,6 +620,8 @@ export class OrderService {
       whatsappOptIn,
       whatsappOptInAt: whatsappOptIn ? new Date() : undefined,
       whatsappNumber: normalizedWhatsappNumber || undefined,
+      isCustomOrder: hasCustomItems,
+      orderType: hasCustomItems ? 'SPECIAL_CUSTOM_MODIFICATION' : 'STANDARD',
       ipAddress: ip,
       timeline,
       createdAt: new Date(),
@@ -603,6 +723,7 @@ export class OrderService {
     // If transitioning to CANCELLED, restore inventory and coupon usage idempotently
     if (targetStatus === 'CANCELLED') {
       for (const it of order.items) {
+        if (it.isCustomDesign) continue;
         await inventoryRepository.restoreStock(
           it.variantId,
           it.quantity,
@@ -743,6 +864,7 @@ export class OrderService {
         const wasDeducted = order.paymentStatus === 'PAID' || order.paymentMethod?.toLowerCase() === 'cod';
         if (wasDeducted) {
           for (const it of order.items) {
+            if (it.isCustomDesign) continue;
             await inventoryRepository.restoreStock(
               it.variantId,
               it.quantity,
@@ -752,6 +874,7 @@ export class OrderService {
           }
         } else {
           for (const it of order.items) {
+            if (it.isCustomDesign) continue;
             await inventoryRepository.releaseReservation(
               it.variantId,
               it.quantity,

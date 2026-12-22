@@ -3,6 +3,8 @@
  * Enforces strict payload verification before hitting database/service layer.
  */
 
+import { isCustomPrintProductId, isValidCustomDesignUrl } from '../services/customPrintConfig';
+
 export interface ValidationResult {
   valid: boolean;
   errors: string[];
@@ -53,6 +55,14 @@ export function validateCreateOrderInput(body: any): ValidationResult {
       if (typeof item.quantity !== 'number' || item.quantity < 1 || item.quantity > 10) {
         errors.push('Quantity must be an integer between 1 and 10.');
       }
+      if (item.isCustomDesign || isCustomPrintProductId(item.productId)) {
+        if (!isValidCustomDesignUrl(item.customDesignUrl)) {
+          errors.push('Custom PNG print items require a valid uploaded PNG artwork file.');
+        }
+        if (item.customNotes && String(item.customNotes).length > 500) {
+          errors.push('Custom modification instructions must be 500 characters or fewer.');
+        }
+      }
     }
   }
   return { valid: errors.length === 0, errors };
@@ -69,6 +79,9 @@ export function validateQuoteOrderInput(body: any): ValidationResult {
       }
       if (item.quantity !== undefined && (typeof item.quantity !== 'number' || item.quantity < 1)) {
         errors.push('Item quantity must be a positive number.');
+      }
+      if ((item.isCustomDesign || isCustomPrintProductId(item.productId)) && item.customDesignUrl && !isValidCustomDesignUrl(item.customDesignUrl)) {
+        errors.push('Custom design URL must reference a valid PNG image.');
       }
     }
   }

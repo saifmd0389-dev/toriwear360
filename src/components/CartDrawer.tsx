@@ -231,14 +231,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               const gsm = product?.gsm || 240;
               const fit = product?.fit || 'Oversized';
 
+              const isCustomDesign = Boolean(item?.isCustomDesign);
+              const customPreviewSrc = item?.customDesignUrl || images[0];
+
               return (
                 <div key={`${productId}-${size}-${color}-${idx}`} className="pt-3 flex gap-3">
                   {/* Product Thumbnail */}
-                  <div className="w-20 h-24 rounded-xl overflow-hidden bg-neutral-900 flex-shrink-0 border border-neutral-800">
+                  <div
+                    className={`w-20 h-24 rounded-xl overflow-hidden flex-shrink-0 border ${
+                      isCustomDesign
+                        ? 'border-amber-500/40 bg-[linear-gradient(45deg,#1b1c24_25%,transparent_25%),linear-gradient(-45deg,#1b1c24_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#1b1c24_75%),linear-gradient(-45deg,transparent_75%,#1b1c24_75%)] bg-[length:10px_10px] bg-[position:0_0,0_5px,5px_-5px,-5px_0]'
+                        : 'border-neutral-800 bg-neutral-900'
+                    }`}
+                  >
                     <img
-                      src={images[0]}
+                      src={customPreviewSrc}
                       alt={productName}
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full ${isCustomDesign ? 'object-contain p-1.5' : 'object-cover'}`}
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = '/assets/branding/toriwear-official-logo.png';
                       }}
@@ -248,13 +257,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {/* Details */}
                   <div className="flex-1 flex flex-col justify-between">
                     <div>
-                      <div className="flex items-start justify-between">
-                        <h4 className="font-sans text-sm sm:text-base font-semibold text-white leading-tight">
-                          {productName}
-                        </h4>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          {isCustomDesign && (
+                            <span className="inline-block mb-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9px] font-mono font-bold uppercase tracking-wider text-amber-300">
+                              Custom PNG Print
+                            </span>
+                          )}
+                          <h4 className="font-sans text-sm sm:text-base font-semibold text-white leading-tight">
+                            {productName}
+                          </h4>
+                        </div>
                         <button
                           onClick={() => onRemoveItem(idx)}
-                          className="text-neutral-500 hover:text-[#FF2028] p-1 transition cursor-pointer"
+                          className="text-neutral-500 hover:text-[#FF2028] p-1 transition cursor-pointer shrink-0"
                           title="Remove item"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -268,8 +284,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </div>
 
                       <div className="text-[11px] text-neutral-500 font-sans">
-                        {gsm} GSM • {fit}
+                        {gsm} GSM • {item?.customPlacement || fit}{item?.customPrintSize ? ` • Print: ${item.customPrintSize}` : ''}
                       </div>
+                      {item?.customNotes && (
+                        <div className="text-[11px] text-amber-200/80 font-sans mt-0.5 line-clamp-1">
+                          Note: {item.customNotes}
+                        </div>
+                      )}
                     </div>
 
                     {/* Quantity & Price */}

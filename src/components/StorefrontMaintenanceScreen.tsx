@@ -8,7 +8,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { OfficialToriwearLogo } from './OfficialToriwearLogo';
-import { InstagramIcon, WhatsAppIcon, XTwitterIcon } from './SocialIcons';
+import { InstagramIcon, WhatsAppIcon } from './SocialIcons';
 import { getAuthoritativeInstagramUrl, normalizeSocialUrl } from '../utils/socialLinks';
 import { apiClient } from '../services/apiClient';
 import { StoreContactConfig } from '../types';

@@ -203,6 +203,27 @@ export async function ensureMySqlSchemaInitialized(): Promise<boolean> {
       }
     }
 
+    // Check additive Custom PNG Print Order columns idempotently
+    const [customOrdColRows]: any = await connection.query(
+      "SELECT COUNT(*) AS colCount FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'isCustomOrder'"
+    );
+    const hasCustomOrdCol = Number(customOrdColRows?.[0]?.colCount || 0) >= 1;
+
+    const [customItemColRows]: any = await connection.query(
+      "SELECT COUNT(*) AS colCount FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'order_items' AND column_name = 'isCustomDesign'"
+    );
+    const hasCustomItemCol = Number(customItemColRows?.[0]?.colCount || 0) >= 1;
+
+    if (!hasCustomOrdCol || !hasCustomItemCol) {
+      const customPrintPath = resolveMigrationSqlPath('prisma/migrations/20261218_custom_png_print_orders/migration.sql');
+      if (customPrintPath) {
+        const customPrintSql = fs.readFileSync(customPrintPath, 'utf8');
+        console.log('[MYSQL-INIT] Applying additive Custom PNG Print Orders schema updates...');
+        await applyStatementsIdempotently(connection, customPrintSql);
+        console.log('[MYSQL-INIT] Additive Custom PNG Print Orders schema verified.');
+      }
+    }
+
     return true;
   } catch (err: any) {
     console.warn('[MYSQL-INIT] Database schema check note:', err?.message || err);

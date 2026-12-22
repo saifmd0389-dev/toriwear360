@@ -48,6 +48,7 @@ import { SupportFloatingWidget } from './components/SupportFloatingWidget';
 import { ContactSupportModal } from './components/ContactSupportModal';
 import { StorefrontMaintenanceScreen } from './components/StorefrontMaintenanceScreen';
 import { CmsPromoBanner } from './components/CmsPromoBanner';
+import { CustomPngDesignModal, CustomDesignCartSubmission } from './components/CustomPngDesignModal';
 import { useCustomerAuth } from './context/CustomerAuthContext';
 import AdminApp from './admin/AdminApp';
 import { apiClient } from './services/apiClient';
@@ -171,6 +172,8 @@ export default function App() {
     } catch {}
     return false;
   });
+
+  const [isCustomPrintOpen, setIsCustomPrintOpen] = useState<boolean>(false);
 
   // Sync maintenance mode & feature launch flags on storage / custom events
   useEffect(() => {
@@ -909,22 +912,44 @@ export default function App() {
   const handleAddToCart = (
     product: Product,
     size: string,
-    color: string
+    color: string,
+    customMeta?: CustomDesignCartSubmission['customMeta'],
+    quantityOverride = 1
   ) => {
+    const qtyToAdd = Math.max(1, Math.min(10, Math.round(quantityOverride || 1)));
     setCartItems((prev) => {
-      const existingIndex = prev.findIndex(
-        (item) => item.product.id === product.id && item.size === size && item.color === color
-      );
+      const existingIndex = prev.findIndex((item) => {
+        if (item.product.id !== product.id || item.size !== size || item.color !== color) return false;
+        if (Boolean(item.isCustomDesign) !== Boolean(customMeta?.isCustomDesign)) return false;
+        if (customMeta?.isCustomDesign) {
+          return (
+            (item.customDesignUrl || '') === (customMeta.customDesignUrl || '') &&
+            (item.customPlacement || '') === (customMeta.customPlacement || '') &&
+            (item.customPrintSize || '') === (customMeta.customPrintSize || '') &&
+            (item.customNotes || '') === (customMeta.customNotes || '')
+          );
+        }
+        return true;
+      });
 
       if (existingIndex > -1 && prev[existingIndex]) {
         const updated = [...prev];
         const target = updated[existingIndex];
         if (target) {
-          updated[existingIndex] = { ...target, quantity: target.quantity + 1 };
+          updated[existingIndex] = { ...target, quantity: Math.min(10, target.quantity + qtyToAdd) };
         }
         return updated;
       } else {
-        return [...prev, { product, size, color, quantity: 1 }];
+        return [
+          ...prev,
+          {
+            product,
+            size,
+            color,
+            quantity: qtyToAdd,
+            ...(customMeta || {}),
+          },
+        ];
       }
     });
 
@@ -932,13 +957,17 @@ export default function App() {
       contentIds: [product.id],
       contentName: product.name,
       contentCategory: product.world || product.department,
-      value: Number(product.price || 0),
+      value: Number(product.price || 0) * qtyToAdd,
       currency: 'INR',
-      numItems: 1,
+      numItems: qtyToAdd,
       userData: { email: customer?.email, phone: customer?.phone },
     });
 
-    showToast(`Added "${product.name}" (${size}) to your bag!`);
+    showToast(
+      customMeta?.isCustomDesign
+        ? `Added custom PNG tee (${size}) to your bag!`
+        : `Added "${product.name}" (${size}) to your bag!`
+    );
   };
 
   const handleUpdateCartQuantity = (index: number, newQty: number) => {
@@ -1022,7 +1051,15 @@ export default function App() {
       let updated = [...prev];
       items.forEach((newItem) => {
         const existingIdx = updated.findIndex(
-          (it) => it.product?.id === newItem.product?.id && it.size === newItem.size && it.color === newItem.color
+          (it) =>
+            it.product?.id === newItem.product?.id &&
+            it.size === newItem.size &&
+            it.color === newItem.color &&
+            Boolean(it.isCustomDesign) === Boolean(newItem.isCustomDesign) &&
+            (it.customDesignUrl || '') === (newItem.customDesignUrl || '') &&
+            (it.customPlacement || '') === (newItem.customPlacement || '') &&
+            (it.customPrintSize || '') === (newItem.customPrintSize || '') &&
+            (it.customNotes || '') === (newItem.customNotes || '')
         );
         if (existingIdx > -1 && updated[existingIdx]) {
           const cur = updated[existingIdx];
@@ -1033,6 +1070,17 @@ export default function App() {
             size: newItem.size || 'L',
             color: newItem.color || 'Void Black',
             quantity: newItem.quantity || 1,
+            ...(newItem.isCustomDesign
+              ? {
+                  isCustomDesign: true,
+                  customDesignUrl: newItem.customDesignUrl,
+                  customDesignFilename: newItem.customDesignFilename,
+                  customPlacement: newItem.customPlacement,
+                  customPrintSize: newItem.customPrintSize,
+                  customFitStyle: newItem.customFitStyle,
+                  customNotes: newItem.customNotes,
+                }
+              : {}),
           });
         }
       });
@@ -1761,6 +1809,7 @@ export default function App() {
                           const sample = storefrontCatalog.find((p) => p.department === 'MEN') || storefrontCatalog[0] || null;
                           setTwinningComboProduct(sample);
                         } : undefined}
+                        onOpenCustomPrint={() => setIsCustomPrintOpen(true)}
                       />
                     );
                   } else if (k.includes('portal') || k.includes('department_portals') || sec.key === 'department_portals') {
@@ -1941,7 +1990,14 @@ export default function App() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsCustomPrintOpen(true)}
+                        className="custom-print-btn-pulse px-3 py-1.5 rounded-lg bg-[#161720] hover:bg-[#1f202c] text-neutral-100 border border-neutral-600/80 text-xs font-sans font-semibold uppercase tracking-[0.04em] transition flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap"
+                      >
+                        <span>CUSTOM PNG PRINT</span>
+                      </button>
                       <span className="text-xs text-neutral-400 font-sans hidden sm:inline">Shopping for kids?</span>
                       <button
                         onClick={() => {
@@ -1949,7 +2005,7 @@ export default function App() {
                           setSelectedWorldCategory('ALL');
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-sans font-semibold uppercase tracking-[0.04em] transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                        className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-sans font-semibold uppercase tracking-[0.04em] transition flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap"
                       >
                         <span>{kidsComingSoon ? "KIDS' WEAR · COMING SOON" : "SWITCH TO KIDS' WEAR 👶"}</span>
                       </button>
@@ -2005,7 +2061,14 @@ export default function App() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsCustomPrintOpen(true)}
+                        className="custom-print-btn-pulse px-3 py-1.5 rounded-lg bg-[#161720] hover:bg-[#1f202c] text-neutral-100 border border-neutral-600/80 text-xs font-sans font-semibold uppercase tracking-[0.04em] transition flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap"
+                      >
+                        <span>CUSTOM PNG PRINT</span>
+                      </button>
                       <span className="text-xs text-neutral-400 font-sans hidden sm:inline">Shopping for adults?</span>
                       <button
                         onClick={() => {
@@ -2014,7 +2077,7 @@ export default function App() {
                           setSelectedWorldCategory('ALL');
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[#FF2028]/10 hover:bg-[#FF2028]/20 text-[#FF2028] border border-[#FF2028]/30 text-xs font-sans font-semibold uppercase tracking-[0.04em] transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                        className="px-3 py-1.5 rounded-lg bg-[#FF2028]/10 hover:bg-[#FF2028]/20 text-[#FF2028] border border-[#FF2028]/30 text-xs font-sans font-semibold uppercase tracking-[0.04em] transition flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap"
                       >
                         <span>SWITCH TO MEN'S WEAR 🥋</span>
                       </button>
@@ -2122,6 +2185,15 @@ export default function App() {
         onOpenTrackOrder={() => setIsTrackingOpen(true)}
         onOpenStory={() => setIsStoryOpen(true)}
         onOpenContact={() => setIsContactModalOpen(true)}
+        onOpenAdmin={() => {
+          setSelectedProductDetail(null);
+          setIsProductDetailLoading(false);
+          setIsAdminView(true);
+          if (typeof window !== 'undefined' && window.history.pushState) {
+            window.history.pushState(null, '', ADMIN_CONFIG.ADMIN_PATH);
+          }
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }}
       />
 
       {/* --- MODALS & DRAWERS --- */}
@@ -2235,10 +2307,17 @@ export default function App() {
                 sku: it.product?.catalogNumber || `SKU-${it.product?.id || 'TORI'}`,
                 size: it.size,
                 color: it.color,
-                image: it.product?.images?.[0] || '',
+                image: it.customDesignUrl || it.product?.images?.[0] || '',
                 quantity: it.quantity || 1,
                 unitPrice: it.product?.price || 0,
                 totalPrice: (it.product?.price || 0) * (it.quantity || 1),
+                isCustomDesign: Boolean(it.isCustomDesign),
+                customDesignUrl: it.customDesignUrl,
+                customDesignFilename: it.customDesignFilename,
+                customPlacement: it.customPlacement,
+                customPrintSize: it.customPrintSize,
+                customFitStyle: it.customFitStyle,
+                customNotes: it.customNotes,
               })),
               subtotal: order.subtotal,
               discount: order.discount,
@@ -2249,11 +2328,20 @@ export default function App() {
               paymentMethod: order.paymentMethod === 'upi' ? 'UPI' : order.paymentMethod === 'cod' ? 'COD' : 'Credit Card',
               paymentStatus: order.paymentMethod === 'cod' ? 'PENDING' : 'PAID',
               fulfillmentStatus: 'CONFIRMED',
+              isCustomOrder: Boolean(order.isCustomOrder || order.items.some((it: any) => it.isCustomDesign)),
+              orderType:
+                order.orderType ||
+                (order.isCustomOrder || order.items.some((it: any) => it.isCustomDesign)
+                  ? 'SPECIAL_CUSTOM_MODIFICATION'
+                  : 'STANDARD'),
               timeline: [
                 {
                   status: 'CONFIRMED',
                   timestamp: 'Just now',
-                  description: 'Order placed & confirmed via storefront checkout.',
+                  description:
+                    order.isCustomOrder || order.items.some((it: any) => it.isCustomDesign)
+                      ? '[SPECIAL ORDER · CUSTOM PNG PRINT MODIFICATION] Order placed & confirmed via storefront checkout.'
+                      : 'Order placed & confirmed via storefront checkout.',
                 },
               ],
             };
@@ -2262,6 +2350,26 @@ export default function App() {
             window.dispatchEvent(new CustomEvent('tori_admin_orders_updated', { detail: updatedAdminOrders }));
           } catch (e) {
             console.error('Error syncing order to admin:', e);
+          }
+        }}
+      />
+
+      {/* Custom PNG Upload & Print Studio Modal */}
+      <CustomPngDesignModal
+        isOpen={isCustomPrintOpen}
+        onClose={() => setIsCustomPrintOpen(false)}
+        onAddCustomItem={(submission, openCheckoutImmediately) => {
+          handleAddToCart(
+            submission.product,
+            submission.size,
+            submission.color,
+            submission.customMeta,
+            submission.quantity
+          );
+          if (openCheckoutImmediately) {
+            setIsCheckoutOpen(true);
+          } else {
+            setIsCartOpen(true);
           }
         }}
       />

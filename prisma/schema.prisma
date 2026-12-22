@@ -806,6 +806,8 @@ model Order {
   whatsappOptInAt        DateTime?
   whatsappNumber         String?
   isGift                 Boolean             @default(false)
+  isCustomOrder          Boolean             @default(false)
+  orderType              String              @default("STANDARD")
   ipAddress              String?
   userAgent              String?             @db.Text
   createdAt              DateTime            @default(now())
@@ -824,32 +826,39 @@ model Order {
   @@index([customerId])
   @@index([paymentStatus])
   @@index([shippingStatus])
+  @@index([isCustomOrder])
   @@index([createdAt])
   @@map("orders")
 }
 
 model OrderItem {
-  id            String          @id @default(cuid())
-  orderId       String
-  productId     String
-  variantId     String?
-  productName   String
-  productSku    String
-  size          String
-  color         String
-  image         String?         @db.Text
-  quantity      Int             @default(1)
-  unitPrice     Float
-  totalPrice    Float
-  discount      Float           @default(0.0)
-  tax           Float           @default(0.0)
-  returnStatus  String?         // NONE, REQUESTED, APPROVED, PICKED_UP, REFUNDED
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id                   String          @id @default(cuid())
+  orderId              String
+  productId            String
+  variantId            String?
+  productName          String
+  productSku           String
+  size                 String
+  color                String
+  image                String?         @db.Text
+  quantity             Int             @default(1)
+  unitPrice            Float
+  totalPrice           Float
+  discount             Float           @default(0.0)
+  tax                  Float           @default(0.0)
+  returnStatus         String?         // NONE, REQUESTED, APPROVED, PICKED_UP, REFUNDED
+  isCustomDesign       Boolean         @default(false)
+  customDesignUrl      String?         @db.Text
+  customDesignFilename String?
+  customPlacement      String?
+  customFitStyle       String?
+  customNotes          String?         @db.Text
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
 
-  order         Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product       Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
-  variant       ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  order                Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product              Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant              ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
   @@map("order_items")

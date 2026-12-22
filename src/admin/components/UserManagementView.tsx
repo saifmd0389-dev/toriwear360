@@ -9,7 +9,6 @@ import {
   Layers,
   X,
   Copy,
-  Check,
   Sliders,
 } from 'lucide-react';
 import { platformApi } from '../services/platformService';
@@ -57,14 +56,7 @@ export const UserManagementView: React.FC = () => {
   const [viewSessionsUser, setViewSessionsUser] = useState<PlatformUser | null>(null);
   const [passwordModalUser, setPasswordModalUser] = useState<PlatformUser | null>(null);
   const [accessModalPartner, setAccessModalPartner] = useState<PlatformUser | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string>('');
-
-  const copyText = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2000);
-  };
 
   // Form state
   const [formData, setFormData] = useState({
@@ -475,7 +467,6 @@ export const UserManagementView: React.FC = () => {
                   const allowedModules = Object.entries(s.permissions || {})
                     .filter(([_, actions]) => actions.length > 0)
                     .map(([mod]) => mod);
-                  const creds = PRECONFIGURED_CREDENTIALS[s.id];
 
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/80 transition-colors">
@@ -511,7 +502,7 @@ export const UserManagementView: React.FC = () => {
                               className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                               title="Copy Password"
                             >
-                              {copiedKey === `stf-pass-${s.id}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                              <Copy className="w-3 h-3 text-slate-400" />
                             </button>
                           </div>
                           <div className={`text-[10px] font-mono flex items-center gap-1 font-semibold ${s.twoFactorEnabled ? 'text-emerald-600' : 'text-slate-500'}`}>

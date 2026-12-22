@@ -97,7 +97,8 @@ export type AdminView =
   | 'NOTIFICATIONS'
   | 'SETTINGS'
   | 'SECURITY'
-  | 'AI_DESIGN_LAB';
+  | 'AI_DESIGN_LAB'
+  | 'CUSTOM_GALLERY';
 
 export interface AdminNotification {
   id: string;
@@ -634,10 +635,17 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               sku: it.sku || `SKU-${it.productId}`,
               size: it.size,
               color: it.color,
-              image: it.image || '',
+              image: it.customDesignUrl || it.image || '',
               quantity: it.quantity,
               unitPrice: it.unitPrice,
               totalPrice: it.totalPrice,
+              isCustomDesign: Boolean(it.isCustomDesign),
+              customDesignUrl: it.customDesignUrl || undefined,
+              customDesignFilename: it.customDesignFilename || undefined,
+              customPlacement: it.customPlacement || undefined,
+              customPrintSize: it.customPrintSize || undefined,
+              customFitStyle: it.customFitStyle || undefined,
+              customNotes: it.customNotes || undefined,
             })),
             subtotal: o.subtotal,
             discount: o.discount || 0,
@@ -651,6 +659,12 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             courier: o.courierPartner || o.courier,
             trackingNumber: o.courierTrackingNumber || o.trackingNumber,
             estimatedDelivery: o.estimatedDeliveryDate || o.estimatedDelivery || '3 to 5 Business Days',
+            isCustomOrder: Boolean(o.isCustomOrder || (o.items || []).some((it: any) => it.isCustomDesign)),
+            orderType:
+              o.orderType ||
+              (o.isCustomOrder || (o.items || []).some((it: any) => it.isCustomDesign)
+                ? 'SPECIAL_CUSTOM_MODIFICATION'
+                : 'STANDARD'),
             timeline: (o.timeline || []).map((tl: any) => ({
               title: tl.title || tl.description || tl.status || 'Update',
               timestamp: tl.timestamp,

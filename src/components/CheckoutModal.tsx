@@ -220,6 +220,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         total: serverOrder.total,
         status: 'Confirmed',
         estimatedDelivery: '3 to 5 Business Days',
+        isCustomOrder: Boolean(serverOrder.isCustomOrder || items.some((it) => it.isCustomDesign)),
+        orderType: serverOrder.orderType,
       };
 
       setConfirmedOrder(order);
@@ -272,6 +274,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           size: it.size,
           color: it.color,
           quantity: it.quantity,
+          ...(it.isCustomDesign
+            ? {
+                isCustomDesign: true,
+                customDesignUrl: it.customDesignUrl,
+                customDesignFilename: it.customDesignFilename,
+                customPlacement: it.customPlacement,
+                customPrintSize: it.customPrintSize,
+                customFitStyle: it.customFitStyle,
+                customNotes: it.customNotes,
+              }
+            : {}),
         })),
         couponCode: discountCode || undefined,
         paymentMethod: paymentMethod.toUpperCase(),
@@ -1142,11 +1155,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   {confirmedOrder.items.map((it, idx) => (
                     <div key={idx} className="py-2 flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2.5">
-                        <img src={it.product.images[0]} alt={it.product.name} className="w-10 h-12 object-cover rounded border border-neutral-800" />
+                        <img
+                          src={it.customDesignUrl || it.product.images[0]}
+                          alt={it.product.name}
+                          className={`w-10 h-12 rounded border border-neutral-800 ${it.isCustomDesign ? 'object-contain bg-neutral-900 p-0.5' : 'object-cover'}`}
+                        />
                         <div>
-                          <div className="font-sans text-sm text-white font-semibold">{it.product.name}</div>
+                          <div className="font-sans text-sm text-white font-semibold flex items-center gap-1.5 flex-wrap">
+                            <span>{it.product.name}</span>
+                            {it.isCustomDesign && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9px] font-mono uppercase text-amber-300">
+                                Custom PNG
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[11px] text-neutral-400 font-sans">
-                            Size: {it.size} • Qty: {it.quantity} • {it.product.fit}
+                            Size: {it.size} • Qty: {it.quantity} • {it.customPlacement || it.product.fit}{it.customPrintSize ? ` • Design: ${it.customPrintSize}` : ''}
                           </div>
                         </div>
                       </div>

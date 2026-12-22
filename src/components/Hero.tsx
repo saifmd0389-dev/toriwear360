@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ChevronDown, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronDown, ImagePlus, Sparkles } from 'lucide-react';
 import { ORIGINAL_CHARACTERS } from '../data/constants';
 import { HeroSettings } from '../admin/types';
 import { DEFAULT_FRONTPAGE_CMS_DATA, fetchFrontPageCmsDataFromServer } from '../admin/data/frontPageCmsData';
@@ -13,6 +13,7 @@ interface HeroProps {
   onExploreChapters?: () => void;
   onOpenSearch?: () => void;
   onOpenCombo?: () => void;
+  onOpenCustomPrint?: () => void;
 }
 
 export const Hero: React.FC<HeroProps> = ({
@@ -21,6 +22,7 @@ export const Hero: React.FC<HeroProps> = ({
   onShopMen,
   onShopKids,
   onOpenCombo,
+  onOpenCustomPrint,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -435,10 +437,23 @@ export const Hero: React.FC<HeroProps> = ({
               <button
                 id="hero-try-combo-btn"
                 onClick={onOpenCombo}
-                className="w-full sm:w-auto px-6 py-3.5 bg-gradient-to-r from-amber-500/20 via-amber-500/10 to-transparent hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-sans font-semibold uppercase tracking-[0.06em] transition flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto px-6 py-3.5 bg-gradient-to-r from-amber-500/20 via-amber-500/10 to-transparent hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-sans font-semibold uppercase tracking-[0.06em] transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <span>{heroSettings?.tertiaryCtaText || 'TRY TWIN COMBO 👯'}</span>
                 <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded font-semibold">{heroSettings?.tertiaryCtaBadge || 'SAVE 10%'}</span>
+              </button>
+            )}
+
+            {/* Custom PNG Print CTA with subtle perimeter halo */}
+            {onOpenCustomPrint && (
+              <button
+                id="hero-custom-png-btn"
+                type="button"
+                onClick={onOpenCustomPrint}
+                className="custom-print-btn-pulse w-full sm:w-auto px-5 py-3.5 bg-[#161720] hover:bg-[#1f202c] text-neutral-100 border border-neutral-600/80 rounded-xl text-xs font-sans font-semibold uppercase tracking-[0.06em] transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <ImagePlus className="w-4 h-4 text-neutral-200 shrink-0" />
+                <span>CUSTOM PNG PRINT</span>
               </button>
             )}
           </div>

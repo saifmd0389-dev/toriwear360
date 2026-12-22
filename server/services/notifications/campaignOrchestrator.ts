@@ -6,7 +6,6 @@ import {
   createSignedUnsubscribeToken,
   EarlyAccessChannel,
   getAppBaseUrl,
-  hashUnsubscribeToken,
   maskEmail,
   maskPhone,
   normalizeE164Phone,

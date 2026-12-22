@@ -171,9 +171,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [isZoomOpen, setIsZoomOpen] = useState(false);
   const [zoomImgIndex, setZoomImgIndex] = useState(0);
   const thumbStripRef = useRef<HTMLDivElement>(null);
-  const carouselTouchXRef = useRef<number | null>(null);
-  const carouselTouchYRef = useRef<number | null>(null);
-  const carouselSwipedRef = useRef(false);
 
   // Customer tracking
   const { recordProductView } = useCustomerAuth();

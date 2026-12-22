@@ -29,7 +29,6 @@ import {
   type MediaReferenceProviders,
 } from '../server/services/storage/mediaCleanupService';
 import {
-  MEDIA_COORDINATION_MYSQL_KEY,
   MEDIA_TOMBSTONE_MYSQL_GROUP,
   MediaConflictError,
   MediaCoordinationUnavailableError,
@@ -39,7 +38,7 @@ import {
   extractManagedKeysStrict,
   toRetiredTombstoneKey,
 } from '../server/services/storage/mediaCoordination';
-import { getPrismaClient, setPrismaClientOverrideForTests } from '../server/db/prisma';
+import { setPrismaClientOverrideForTests } from '../server/db/prisma';
 import { OrderRepository, type OrderRecord } from '../server/repositories/orderRepository';
 
 /**

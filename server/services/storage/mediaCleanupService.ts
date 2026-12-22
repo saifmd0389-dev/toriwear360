@@ -28,7 +28,6 @@ import {
   buildLeaseTombstoneKey,
   buildMediaCompositeKey,
   buildPendingTombstoneKey,
-  type DeferredCleanupRecord,
   type EditorMediaLeaseRecord,
   type PendingUploadRecord,
 } from './durableMediaStateStore';
@@ -58,7 +57,7 @@ export interface MediaReferenceProviders {
   getAllCollections: () => Promise<Array<{ bannerImage?: string; heroImage?: string; image?: string }>>;
   getFrontPageCms: () => Promise<unknown>;
   getStoreSettings: () => Promise<unknown>;
-  getAllOrders: () => Promise<Array<{ items?: Array<{ image?: string }> }>>;
+  getAllOrders: () => Promise<Array<{ items?: Array<{ image?: string; customDesignUrl?: string }> }>>;
   getPrismaClient?: () => any;
 }
 
@@ -608,6 +607,9 @@ export class MediaCleanupService {
     for (const order of orders || []) {
       for (const item of order?.items || []) {
         if (typeof item?.image === 'string' && item.image.trim()) rawUrls.add(item.image.trim());
+        if (typeof item?.customDesignUrl === 'string' && item.customDesignUrl.trim()) {
+          rawUrls.add(item.customDesignUrl.trim());
+        }
       }
     }
 
@@ -664,11 +666,14 @@ export class MediaCleanupService {
 
       if (prismaClient.orderItem?.findMany) {
         queries.push(
-          prismaClient.orderItem.findMany({ select: { image: true } }).then((rows: Array<{ image?: string | null }>) => {
-            for (const row of rows || []) {
-              if (row?.image) rawUrls.add(row.image);
-            }
-          })
+          prismaClient.orderItem
+            .findMany({ select: { image: true, customDesignUrl: true } })
+            .then((rows: Array<{ image?: string | null; customDesignUrl?: string | null }>) => {
+              for (const row of rows || []) {
+                if (row?.image) rawUrls.add(row.image);
+                if (row?.customDesignUrl) rawUrls.add(row.customDesignUrl);
+              }
+            })
         );
       }
 
@@ -843,11 +848,14 @@ export class MediaCleanupService {
     }
     if (tx.orderItem?.findMany) {
       queries.push(
-        tx.orderItem.findMany({ select: { image: true } }).then((rows: Array<{ image?: string | null }>) => {
-          for (const row of rows || []) {
-            if (row?.image) rawUrls.add(row.image);
-          }
-        })
+        tx.orderItem
+          .findMany({ select: { image: true, customDesignUrl: true } })
+          .then((rows: Array<{ image?: string | null; customDesignUrl?: string | null }>) => {
+            for (const row of rows || []) {
+              if (row?.image) rawUrls.add(row.image);
+              if (row?.customDesignUrl) rawUrls.add(row.customDesignUrl);
+            }
+          })
       );
     }
     if (tx.banner?.findMany) {
@@ -953,7 +961,10 @@ export class MediaCleanupService {
     extractAllMediaUrlsFromValue(frontPageCms, repoUrls);
     extractAllMediaUrlsFromValue(storeSettings, repoUrls);
     for (const order of orders || []) {
-      for (const item of order?.items || []) if (typeof item?.image === 'string') repoUrls.add(item.image);
+      for (const item of order?.items || []) {
+        if (typeof item?.image === 'string') repoUrls.add(item.image);
+        if (typeof item?.customDesignUrl === 'string') repoUrls.add(item.customDesignUrl);
+      }
     }
     for (const url of repoUrls) {
       if (storage.resolveManagedStorageKey(url) === storageKey) {

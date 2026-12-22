@@ -39,9 +39,13 @@ const AdminAppContent: React.FC<AdminAppContentProps> = ({ onExitAdmin }) => {
       const isBaseOrLogin =
         path === adminLower ||
         path === defaultLower ||
+        path === '/admin' ||
         path.endsWith(adminLower) ||
         path.endsWith(defaultLower) ||
+        path.endsWith('/admin') ||
         path.endsWith('/login') ||
+        hash === '#admin' ||
+        hash === '#/admin' ||
         hash.endsWith('/login');
       return { route: 'LOGIN', isPublicAuthPath: isBaseOrLogin };
     }
@@ -83,8 +87,10 @@ const AdminAppContent: React.FC<AdminAppContentProps> = ({ onExitAdmin }) => {
       } else if (
         path === adminLower ||
         path === defaultLower ||
+        path === '/admin' ||
         path.endsWith(adminLower) ||
         path.endsWith(defaultLower) ||
+        path.endsWith('/admin') ||
         path.endsWith('/login') ||
         path.endsWith('/gateway')
       ) {

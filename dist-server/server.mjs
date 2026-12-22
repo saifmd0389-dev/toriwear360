@@ -5281,16 +5281,4468 @@ var init_mediaCoordination = __esm({
   }
 });
 
+// server/repositories/productRepository.ts
+import fs7 from "fs";
+import path6 from "path";
+var PERSIST_FILE, TOMBSTONES_FILE, CATEGORIES_FILE, ProductRepository, productRepository;
+var init_productRepository = __esm({
+  "server/repositories/productRepository.ts"() {
+    init_prisma();
+    init_products();
+    init_constants();
+    init_storageHelper();
+    init_mediaCoordination();
+    PERSIST_FILE = resolveSecureStorePath("custom-products-store.json", "public/generated-assets/custom-products-store.json");
+    TOMBSTONES_FILE = resolveSecureStorePath("deleted-product-ids.json", "public/generated-assets/deleted-product-ids.json");
+    CATEGORIES_FILE = resolveSecureStorePath("categories-store.json");
+    ProductRepository = class {
+      constructor() {
+        this.fallbackProducts = /* @__PURE__ */ new Map();
+        this.fallbackCategories = /* @__PURE__ */ new Map();
+        this.fallbackCollections = /* @__PURE__ */ new Map();
+        this.deletedProductIds = /* @__PURE__ */ new Set();
+        this.loadTombstones();
+        this.initializeSeedData();
+      }
+      loadTombstones() {
+        try {
+          if (fs7.existsSync(TOMBSTONES_FILE)) {
+            const raw = fs7.readFileSync(TOMBSTONES_FILE, "utf-8");
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              parsed.forEach((id) => this.deletedProductIds.add(id));
+              console.log(`[REPO] Loaded ${this.deletedProductIds.size} tombstones from ${TOMBSTONES_FILE}`);
+            }
+          }
+        } catch (err) {
+          console.warn("[REPO] Failed to load tombstones from disk:", err);
+        }
+      }
+      persistTombstones() {
+        try {
+          const dir = path6.dirname(TOMBSTONES_FILE);
+          if (!fs7.existsSync(dir)) {
+            fs7.mkdirSync(dir, { recursive: true });
+          }
+          const tmp = `${TOMBSTONES_FILE}.${process.pid}.${Date.now()}.tmp`;
+          fs7.writeFileSync(tmp, JSON.stringify(Array.from(this.deletedProductIds), null, 2), "utf-8");
+          fs7.renameSync(tmp, TOMBSTONES_FILE);
+        } catch (err) {
+          console.warn("[REPO] Failed to persist tombstones to disk:", err);
+        }
+      }
+      loadCategoriesFromDisk() {
+        try {
+          if (fs7.existsSync(CATEGORIES_FILE)) {
+            const parsed = JSON.parse(fs7.readFileSync(CATEGORIES_FILE, "utf-8"));
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              this.fallbackCategories.clear();
+              parsed.forEach((c) => {
+                if (!c?.id) return;
+                const active = c.isEnabled !== void 0 ? Boolean(c.isEnabled) : c.isActive !== false;
+                this.fallbackCategories.set(c.id, {
+                  ...c,
+                  department: ["ALL", "MEN", "KIDS", "UNISEX"].includes(String(c.department || "").toUpperCase()) ? String(c.department).toUpperCase() : "MEN",
+                  parentId: c.parentId || null,
+                  isActive: active,
+                  isEnabled: active,
+                  showInNav: c.showInNav !== false,
+                  displayOrder: Number.isFinite(Number(c.displayOrder)) ? Number(c.displayOrder) : 99
+                });
+              });
+              return true;
+            }
+          }
+        } catch (err) {
+          console.warn("[REPO] Failed to load categories from disk:", err);
+        }
+        return false;
+      }
+      persistCategoriesToDisk() {
+        try {
+          const dir = path6.dirname(CATEGORIES_FILE);
+          if (!fs7.existsSync(dir)) fs7.mkdirSync(dir, { recursive: true });
+          const tmp = `${CATEGORIES_FILE}.${process.pid}.tmp`;
+          const list = Array.from(this.fallbackCategories.values()).sort((a, b) => a.displayOrder - b.displayOrder);
+          fs7.writeFileSync(tmp, JSON.stringify(list, null, 2), "utf-8");
+          fs7.renameSync(tmp, CATEGORIES_FILE);
+        } catch (err) {
+          console.warn("[REPO] Failed to persist categories to disk:", err);
+        }
+      }
+      initializeSeedData() {
+        const loadedCategories = this.loadCategoriesFromDisk();
+        if (!loadedCategories) {
+          MEN_WORLDS.forEach((w, idx) => {
+            const cat = {
+              id: `cat-men-${idx + 1}`,
+              name: w.name,
+              slug: w.id.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+              department: "MEN",
+              description: w.tagline,
+              image: w.heroImage,
+              bannerImage: w.heroImage,
+              seoTitle: `${w.name} Anime Streetwear | TORI-WEAR`,
+              seoDescription: w.tagline,
+              displayOrder: idx + 1,
+              isActive: true,
+              isEnabled: true,
+              showInNav: true
+            };
+            this.fallbackCategories.set(cat.id, cat);
+          });
+          KIDS_WORLDS.forEach((w, idx) => {
+            const cat = {
+              id: `cat-kids-${idx + 1}`,
+              name: w.name,
+              slug: w.id.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+              department: "KIDS",
+              description: w.tagline,
+              image: w.heroImage,
+              bannerImage: w.heroImage,
+              seoTitle: `${w.name} Kids Anime Streetwear | TORI-WEAR`,
+              seoDescription: w.tagline,
+              displayOrder: 10 + idx + 1,
+              isActive: true,
+              isEnabled: true,
+              showInNav: true
+            };
+            this.fallbackCategories.set(cat.id, cat);
+          });
+          const coreGarmentCategories = [
+            {
+              id: "cat-oversized-tees",
+              name: "Oversized T-Shirts",
+              slug: "oversized-tees",
+              department: "MEN",
+              description: "240 GSM heavyweight boxy oversized silhouettes.",
+              seoTitle: "Oversized 240 GSM Anime T-Shirts | TORI-WEAR",
+              seoDescription: "Shop heavyweight 240 GSM oversized Japanese anime streetwear tees engineered for structured drape.",
+              displayOrder: 21,
+              isActive: true,
+              isEnabled: true,
+              showInNav: true
+            },
+            {
+              id: "cat-drop-shoulder",
+              name: "Drop Shoulder Tees",
+              slug: "drop-shoulder",
+              department: "UNISEX",
+              description: "Relaxed drop-shoulder cuts with archival puff & screen prints.",
+              seoTitle: "Drop Shoulder Anime Streetwear | TORI-WEAR",
+              seoDescription: "Original manga-inspired drop shoulder tees in 240 GSM combed cotton.",
+              displayOrder: 22,
+              isActive: true,
+              isEnabled: true,
+              showInNav: true
+            },
+            {
+              id: "cat-hoodies",
+              name: "Heavyweight Hoodies",
+              slug: "hoodies",
+              department: "UNISEX",
+              description: "Fleece-lined anime outerwear built for midnight runs.",
+              seoTitle: "Heavyweight Anime Hoodies | TORI-WEAR",
+              seoDescription: "Heavyweight original anime streetwear hoodies & winter capsules.",
+              displayOrder: 23,
+              isActive: true,
+              isEnabled: true,
+              showInNav: true
+            }
+          ];
+          coreGarmentCategories.forEach((c) => this.fallbackCategories.set(c.id, c));
+          this.persistCategoriesToDisk();
+        }
+        const collections = [
+          {
+            id: "col-new-drop",
+            name: "New Drop & Chapter 01",
+            slug: "new-drop",
+            subtitle: "Latest Original Streetwear Capsules",
+            description: "Fresh graphic drop featuring 240+ GSM heavyweight combed cotton.",
+            isFeatured: true,
+            isActive: true,
+            displayOrder: 1
+          },
+          {
+            id: "col-bestsellers",
+            name: "Top Selling & Cult Favorites",
+            slug: "top-selling",
+            subtitle: "Community Validated Grails",
+            description: "The highest-rated anime silhouettes in the TORIWEAR catalog.",
+            isFeatured: true,
+            isActive: true,
+            displayOrder: 2
+          },
+          {
+            id: "col-trending",
+            name: "Trending Streetwear",
+            slug: "trending",
+            subtitle: "Rising silhouettes across Tokyo & Mumbai streets",
+            description: "High velocity community picks.",
+            isFeatured: true,
+            isActive: true,
+            displayOrder: 3
+          },
+          {
+            id: "col-cyberpunk",
+            name: "Neo Tokyo & Cyberprotocol",
+            slug: "cyberpunk",
+            subtitle: "Rain-slicked neon graphics",
+            description: "Dedicated cyber aesthetic drops.",
+            isFeatured: false,
+            isActive: true,
+            displayOrder: 4
+          }
+        ];
+        collections.forEach((c) => this.fallbackCollections.set(c.id, c));
+        let loadedFromDisk = false;
+        try {
+          if (fs7.existsSync(PERSIST_FILE)) {
+            const raw = fs7.readFileSync(PERSIST_FILE, "utf-8");
+            const customList = JSON.parse(raw);
+            if (Array.isArray(customList)) {
+              customList.forEach((cp) => {
+                if (!this.deletedProductIds.has(cp.id) && !this.deletedProductIds.has(cp.catalogNumber)) {
+                  this.fallbackProducts.set(cp.id, {
+                    ...cp,
+                    createdAt: new Date(cp.createdAt),
+                    updatedAt: new Date(cp.updatedAt)
+                  });
+                }
+              });
+              loadedFromDisk = true;
+              console.log(`[REPO] Loaded ${this.fallbackProducts.size} authoritative products from disk store (${PERSIST_FILE}).`);
+            }
+          }
+        } catch (err) {
+          console.warn("[REPO] Failed to load custom products from disk store:", err);
+        }
+        if (!loadedFromDisk) {
+          console.log("[REPO] Initializing first-time product catalog from seed definitions...");
+          PRODUCTS.forEach((p) => {
+            if (this.deletedProductIds.has(p.id) || this.deletedProductIds.has(p.catalogNumber)) {
+              return;
+            }
+            const isKids = p.department === "KIDS";
+            const availableSizes = p.sizes && p.sizes.length > 0 ? p.sizes : isKids ? ["2\u20133Y", "4\u20135Y", "6\u20137Y", "8\u20139Y", "10\u201311Y", "12\u201313Y"] : ["S", "M", "L", "XL", "XXL", "XXXL"];
+            const availableColors = p.colors && p.colors.length > 0 ? p.colors : [{ name: "Void Black", hex: "#0f0f14" }];
+            const variants = [];
+            let totalStock = 0;
+            availableColors.forEach((color) => {
+              availableSizes.forEach((size) => {
+                const variantStock = Math.floor(Math.random() * 20) + 12;
+                totalStock += variantStock;
+                const cleanSize = size.replace(/[^a-zA-Z0-9]/g, "");
+                const cleanColor = color.name.toLowerCase().replace(/\s+/g, "-");
+                variants.push({
+                  id: `var-${p.id}-${cleanColor}-${cleanSize}`,
+                  productId: p.id,
+                  sku: `SKU-${p.catalogNumber || p.id}-${cleanSize}-${color.name.slice(0, 3).toUpperCase()}`,
+                  size,
+                  colorName: color.name,
+                  colorHex: color.hex,
+                  price: p.price,
+                  originalPrice: p.originalPrice,
+                  stock: variantStock,
+                  reservedStock: 0,
+                  isActive: true
+                });
+              });
+            });
+            const imageRecords = (p.images || []).map((imgUrl, imgIdx) => ({
+              id: `img-${p.id}-${imgIdx + 1}`,
+              productId: p.id,
+              url: imgUrl,
+              altText: `${p.name} - Angle ${imgIdx + 1}`,
+              displayOrder: imgIdx,
+              isPrimary: imgIdx === 0,
+              angle: imgIdx === 0 ? "FRONT" : imgIdx === 1 ? "BACK" : "DETAIL"
+            }));
+            const collectionSlugs = [];
+            if (p.isNewDrop) collectionSlugs.push("new-drop");
+            if (p.isBestseller) collectionSlugs.push("top-selling");
+            if (p.isTrending) collectionSlugs.push("trending");
+            const productRecord = {
+              id: p.id,
+              catalogNumber: p.catalogNumber || "01",
+              name: p.name,
+              slug: p.id.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+              sku: `SKU-${p.catalogNumber || p.id}`,
+              department: p.department,
+              world: p.world,
+              franchise: p.franchise,
+              universe: p.universe || p.department,
+              character: p.character,
+              fit: p.fit,
+              price: p.price,
+              originalPrice: p.originalPrice,
+              gsm: p.gsm || (isKids ? 180 : 240),
+              fabric: p.fabric || "100% Combed Heavyweight Cotton",
+              neck: p.neck || "High-Ribbed Crewneck",
+              sleeves: p.sleeves || "Drop Shoulder Half Sleeves",
+              print: p.print || "High-Density Screen Print",
+              description: p.description,
+              storyQuote: p.storyQuote,
+              drop: p.drop || "CHAPTER 01 \u2014 ORIGINALS",
+              rating: p.rating || 4.9,
+              reviewsCount: p.reviewsCount || 120,
+              images: p.images || [],
+              imageRecords,
+              features: [
+                `${p.gsm || 240} GSM Combed Cotton`,
+                "Pre-Shrunk Bio-Washed Fabric",
+                'Reinforced 1.25" Ribbed Collar',
+                "Original Proprietary Manga Artwork"
+              ],
+              colors: availableColors,
+              sizes: availableSizes,
+              isNewDrop: Boolean(p.isNewDrop ?? true),
+              isTrending: Boolean(p.isTrending),
+              isBestseller: Boolean(p.isBestseller),
+              inStock: totalStock > 0,
+              stock: totalStock,
+              licenseType: p.licenseType || "Original IP",
+              status: p.publishingStatus === "ARCHIVED" ? "ARCHIVED" : "PUBLISHED",
+              collectionSlugs,
+              variants,
+              createdAt: /* @__PURE__ */ new Date(),
+              updatedAt: /* @__PURE__ */ new Date()
+            };
+            this.fallbackProducts.set(productRecord.id, productRecord);
+          });
+          this.persistCustomProductsToFile();
+        }
+        for (const p of this.fallbackProducts.values()) {
+          const existingIds = new Set(Array.isArray(p.categoryIds) ? p.categoryIds : []);
+          if (p.categoryId) existingIds.add(p.categoryId);
+          if (existingIds.size === 0) {
+            const wNorm = String(p.world || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+            for (const cat of this.fallbackCategories.values()) {
+              const cNorm = String(cat.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+              const sNorm = String(cat.slug || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+              if (wNorm && (cNorm.includes(wNorm) || wNorm.includes(cNorm) || sNorm.includes(wNorm) || wNorm.includes(sNorm))) {
+                if (cat.department === "ALL" || cat.department === "UNISEX" || cat.department === p.department) {
+                  existingIds.add(cat.id);
+                }
+              }
+            }
+            const fitLower = String(p.fit || "").toLowerCase();
+            if (fitLower.includes("oversized") && this.fallbackCategories.has("cat-oversized-tees")) {
+              existingIds.add("cat-oversized-tees");
+            }
+            if (String(p.sleeves || "").toLowerCase().includes("drop") && this.fallbackCategories.has("cat-drop-shoulder")) {
+              existingIds.add("cat-drop-shoulder");
+            }
+            if (String(p.name || "").toLowerCase().includes("hoodie") && this.fallbackCategories.has("cat-hoodies")) {
+              existingIds.add("cat-hoodies");
+            }
+          }
+          p.categoryIds = Array.from(existingIds);
+          if (!p.categoryId && p.categoryIds.length > 0) {
+            p.categoryId = p.categoryIds[0];
+          }
+        }
+        console.log(`[REPO] Initialized ProductRepository with ${this.fallbackProducts.size} products, ${this.fallbackCategories.size} categories, and ${this.fallbackCollections.size} collections.`);
+      }
+      persistCustomProductsToFile() {
+        try {
+          const allProducts = Array.from(this.fallbackProducts.values());
+          const dir = path6.dirname(PERSIST_FILE);
+          if (!fs7.existsSync(dir)) {
+            fs7.mkdirSync(dir, { recursive: true });
+          }
+          const tmp = `${PERSIST_FILE}.${process.pid}.${Date.now()}.tmp`;
+          fs7.writeFileSync(tmp, JSON.stringify(allProducts, null, 2), "utf-8");
+          fs7.renameSync(tmp, PERSIST_FILE);
+          console.log(`[REPO] Successfully persisted ${allProducts.length} products to ${PERSIST_FILE}`);
+        } catch (err) {
+          console.warn("[REPO] Failed to persist products to disk:", err);
+        }
+      }
+      normalizePrismaProduct(found, fallback) {
+        const rawImages = Array.isArray(found?.images) ? found.images : [];
+        const normalizedImages = rawImages.length > 0 ? [...rawImages].sort((a, b) => (a?.displayOrder ?? 0) - (b?.displayOrder ?? 0)).map((img) => typeof img === "string" ? img : img?.url).filter((url) => typeof url === "string" && url.trim().length > 0) : fallback?.images || [];
+        let parsedCategoryIds = fallback?.categoryIds;
+        if (typeof found?.categoryIdsJson === "string" && found.categoryIdsJson.trim()) {
+          try {
+            const arr = JSON.parse(found.categoryIdsJson);
+            if (Array.isArray(arr)) parsedCategoryIds = arr;
+          } catch {
+          }
+        }
+        return {
+          ...fallback || {},
+          ...found,
+          categoryIds: parsedCategoryIds,
+          status: found?.status || found?.publishingStatus || fallback?.status || "PUBLISHED",
+          images: normalizedImages
+        };
+      }
+      async findById(id) {
+        if (this.deletedProductIds.has(id)) return null;
+        const prisma2 = getPrismaClient();
+        if (prisma2?.product) {
+          try {
+            const found = await prisma2.product.findUnique({
+              where: { id },
+              include: { variants: true, images: true, category: true }
+            });
+            if (found) return this.normalizePrismaProduct(found, this.fallbackProducts.get(id));
+          } catch (err) {
+            console.error("[REPO] Error querying product by ID from Prisma:", err);
+          }
+        }
+        return this.fallbackProducts.get(id) || null;
+      }
+      async findBySlug(slug) {
+        if (this.deletedProductIds.has(slug)) return null;
+        const prisma2 = getPrismaClient();
+        if (prisma2?.product) {
+          try {
+            const found = await prisma2.product.findUnique({
+              where: { slug },
+              include: { variants: true, images: true, category: true }
+            });
+            if (found) return this.normalizePrismaProduct(found, this.fallbackProducts.get(found.id));
+          } catch (err) {
+            console.error("[REPO] Error querying product by slug from Prisma:", err);
+          }
+        }
+        for (const p of this.fallbackProducts.values()) {
+          if ((p.slug === slug || p.id === slug) && !this.deletedProductIds.has(p.id) && !this.deletedProductIds.has(p.catalogNumber)) {
+            return p;
+          }
+        }
+        return null;
+      }
+      async findByCatalogNumber(num) {
+        if (this.deletedProductIds.has(num)) return null;
+        for (const p of this.fallbackProducts.values()) {
+          if (p.catalogNumber === num && !this.deletedProductIds.has(p.id) && !this.deletedProductIds.has(p.catalogNumber)) {
+            return p;
+          }
+        }
+        return null;
+      }
+      async getAll(filter) {
+        let list = Array.from(this.fallbackProducts.values());
+        if (filter?.department && filter.department !== "ALL") {
+          list = list.filter((p) => p.department === filter.department);
+        }
+        if (filter?.world && filter.world !== "ALL") {
+          list = list.filter((p) => p.world.toUpperCase() === filter.world?.toUpperCase());
+        }
+        if (filter?.status && filter.status !== "ALL") {
+          list = list.filter((p) => p.status === filter.status);
+        }
+        if (filter?.categoryId || filter?.categorySlug) {
+          let targetCatId = filter.categoryId;
+          if (!targetCatId && filter.categorySlug) {
+            const cat = await this.getCategoryBySlug(filter.categorySlug);
+            targetCatId = cat?.id || filter.categorySlug;
+          }
+          if (targetCatId) {
+            list = list.filter(
+              (p) => p.categoryId === targetCatId || Array.isArray(p.categoryIds) && p.categoryIds.includes(targetCatId)
+            );
+          }
+        }
+        if (filter?.collectionSlug) {
+          list = list.filter((p) => p.collectionSlugs?.includes(filter.collectionSlug));
+        }
+        if (filter?.isBestseller !== void 0) {
+          list = list.filter((p) => p.isBestseller === filter.isBestseller);
+        }
+        if (filter?.isNewDrop !== void 0) {
+          list = list.filter((p) => p.isNewDrop === filter.isNewDrop);
+        }
+        if (filter?.isTrending !== void 0) {
+          list = list.filter((p) => p.isTrending === filter.isTrending);
+        }
+        if (filter?.search) {
+          const q = filter.search.toLowerCase().trim();
+          list = list.filter(
+            (p) => p.name.toLowerCase().includes(q) || p.catalogNumber.toLowerCase().includes(q) || `#${p.catalogNumber.toLowerCase()}`.includes(q) || p.sku && p.sku.toLowerCase().includes(q) || p.universe && p.universe.toLowerCase().includes(q) || p.franchise && p.franchise.toLowerCase().includes(q) || p.world.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || p.character && p.character.toLowerCase().includes(q)
+          );
+        }
+        return list;
+      }
+      async updateVariantStock(variantIdOrSku, newStock) {
+        for (const p of this.fallbackProducts.values()) {
+          const v = p.variants?.find((x) => x.id === variantIdOrSku || x.sku === variantIdOrSku);
+          if (v) {
+            v.stock = Math.max(0, newStock);
+            const totalStock = (p.variants || []).reduce((sum, item) => sum + (item.stock || 0), 0);
+            p.stock = totalStock;
+            p.inStock = totalStock > 0;
+            await this.save(p);
+            return p;
+          }
+        }
+        return null;
+      }
+      async save(product) {
+        product.updatedAt = /* @__PURE__ */ new Date();
+        const persistProductToDb = async (db) => {
+          await db.product.upsert({
+            where: { id: product.id },
+            create: {
+              id: product.id,
+              catalogNumber: product.catalogNumber,
+              name: product.name,
+              slug: product.slug,
+              department: product.department,
+              world: product.world,
+              franchise: product.franchise,
+              universe: product.universe,
+              fit: product.fit,
+              price: Number(product.price),
+              originalPrice: Number(product.originalPrice),
+              costPrice: product.costPrice !== void 0 ? Number(product.costPrice) : void 0,
+              gsm: Number(product.gsm || 240),
+              fabric: product.fabric,
+              neck: product.neck,
+              sleeves: product.sleeves,
+              print: product.print,
+              description: product.description,
+              storyQuote: product.storyQuote,
+              drop: product.drop,
+              isBestseller: Boolean(product.isBestseller),
+              isNewDrop: Boolean(product.isNewDrop),
+              isTrending: Boolean(product.isTrending),
+              inStock: Boolean(product.inStock),
+              rating: Number(product.rating || 5),
+              reviewsCount: Number(product.reviewsCount || 0),
+              licenseType: product.licenseType,
+              publishingStatus: product.status,
+              categoryId: product.categoryId || (Array.isArray(product.categoryIds) ? product.categoryIds[0] : null) || null,
+              categoryIdsJson: Array.isArray(product.categoryIds) ? JSON.stringify(product.categoryIds) : null
+            },
+            update: {
+              catalogNumber: product.catalogNumber,
+              name: product.name,
+              slug: product.slug,
+              department: product.department,
+              world: product.world,
+              franchise: product.franchise,
+              universe: product.universe,
+              fit: product.fit,
+              price: Number(product.price),
+              originalPrice: Number(product.originalPrice),
+              costPrice: product.costPrice !== void 0 ? Number(product.costPrice) : void 0,
+              gsm: Number(product.gsm || 240),
+              fabric: product.fabric,
+              neck: product.neck,
+              sleeves: product.sleeves,
+              print: product.print,
+              description: product.description,
+              storyQuote: product.storyQuote,
+              drop: product.drop,
+              isBestseller: Boolean(product.isBestseller),
+              isNewDrop: Boolean(product.isNewDrop),
+              isTrending: Boolean(product.isTrending),
+              inStock: Boolean(product.inStock),
+              rating: Number(product.rating || 5),
+              reviewsCount: Number(product.reviewsCount || 0),
+              licenseType: product.licenseType,
+              publishingStatus: product.status,
+              categoryId: product.categoryId || (Array.isArray(product.categoryIds) ? product.categoryIds[0] : null) || null,
+              categoryIdsJson: Array.isArray(product.categoryIds) ? JSON.stringify(product.categoryIds) : null,
+              updatedAt: /* @__PURE__ */ new Date()
+            }
+          });
+          if (Array.isArray(product.variants) && product.variants.length > 0 && db.productVariant) {
+            const defaultWeight = product.department === "KIDS" ? 200 : 340;
+            for (const v of product.variants) {
+              const variantSku = v.sku || `SKU-${v.id}`;
+              const variantWeight = v.weightGrams !== void 0 ? Number(v.weightGrams) : defaultWeight;
+              await db.productVariant.upsert({
+                where: { sku: variantSku },
+                create: {
+                  id: v.id,
+                  productId: product.id,
+                  sku: variantSku,
+                  size: v.size,
+                  colorName: v.colorName || "Void Black",
+                  colorHex: v.colorHex || "#0a0a0c",
+                  price: Number(v.price),
+                  originalPrice: Number(v.originalPrice || product.originalPrice),
+                  stock: Number(v.stock || 0),
+                  reservedStock: Number(v.reservedStock || 0),
+                  weightGrams: variantWeight,
+                  barcode: v.barcode ?? null,
+                  isActive: v.isActive !== false
+                },
+                update: {
+                  sku: v.sku || `SKU-${v.id}`,
+                  size: v.size,
+                  colorName: v.colorName || "Void Black",
+                  colorHex: v.colorHex || "#0a0a0c",
+                  price: Number(v.price),
+                  originalPrice: Number(product.originalPrice || v.originalPrice),
+                  stock: Number(v.stock || 0),
+                  reservedStock: Number(v.reservedStock || 0),
+                  weightGrams: variantWeight,
+                  barcode: v.barcode ?? null,
+                  isActive: v.isActive !== false
+                }
+              });
+            }
+          }
+          if (db.productImage && Array.isArray(product.images)) {
+            const validImgs = product.images.filter((url) => typeof url === "string" && url.trim().length > 0);
+            await db.productImage.deleteMany({ where: { productId: product.id } });
+            if (validImgs.length > 0) {
+              await db.productImage.createMany({
+                data: validImgs.map((url, idx) => ({
+                  productId: product.id,
+                  url,
+                  displayOrder: idx,
+                  isPrimary: idx === 0,
+                  angle: idx === 0 ? "FRONT" : "DETAIL"
+                }))
+              });
+            }
+          }
+        };
+        await mediaWriteCoordinator.executeCoordinatedWrite({
+          payload: { images: product.images, variants: product.variants },
+          executeInTx: async (tx, verifiedKeys) => {
+            if (tx?.product) {
+              await persistProductToDb(tx);
+              return;
+            }
+            const prisma2 = getPrismaClient();
+            if (prisma2?.product) {
+              if (verifiedKeys.length > 0) {
+                await persistProductToDb(prisma2);
+              } else {
+                try {
+                  await persistProductToDb(prisma2);
+                } catch (err) {
+                  console.error("[REPO] Error persisting non-media product update to MySQL Prisma:", err);
+                }
+              }
+            }
+          }
+        });
+        if (this.deletedProductIds.has(product.id) || this.deletedProductIds.has(product.catalogNumber)) {
+          this.deletedProductIds.delete(product.id);
+          this.deletedProductIds.delete(product.catalogNumber);
+          this.persistTombstones();
+        }
+        this.fallbackProducts.set(product.id, product);
+        this.persistCustomProductsToFile();
+        const verified = this.fallbackProducts.get(product.id);
+        if (!verified) {
+          throw new Error(`[REPO] Critical: Failed to verify product persistence for ${product.id}`);
+        }
+        console.log(`[REPO] Saved product ${product.id} ("${product.name}") with status=${product.status}. Persisted count=${this.fallbackProducts.size}`);
+        return product;
+      }
+      async archive(id) {
+        const product = await this.findById(id);
+        if (!product) return null;
+        product.status = "ARCHIVED";
+        return this.save(product);
+      }
+      async restore(id) {
+        const product = await this.findById(id);
+        if (!product) return null;
+        product.status = "PUBLISHED";
+        return this.save(product);
+      }
+      async updateRatingStats(productId, rating, reviewsCount) {
+        const product = await this.findById(productId);
+        if (!product) return null;
+        product.rating = Math.round(Number(rating || 0) * 10) / 10;
+        product.reviewsCount = Math.max(0, Math.round(Number(reviewsCount || 0)));
+        product.updatedAt = /* @__PURE__ */ new Date();
+        this.fallbackProducts.set(product.id, product);
+        this.persistCustomProductsToFile();
+        const prisma2 = getPrismaClient();
+        if (prisma2?.product) {
+          try {
+            await prisma2.product.updateMany({
+              where: { id: product.id },
+              data: {
+                rating: product.rating,
+                reviewsCount: product.reviewsCount
+              }
+            });
+          } catch (err) {
+            console.warn("[REPO] Prisma updateRatingStats warning:", err);
+          }
+        }
+        return product;
+      }
+      async delete(id) {
+        let target = this.fallbackProducts.get(id);
+        if (!target) {
+          for (const p of this.fallbackProducts.values()) {
+            if (p.catalogNumber === id || p.slug === id) {
+              target = p;
+              break;
+            }
+          }
+        }
+        const productId = target ? target.id : id;
+        const catalogNum = target ? target.catalogNumber : id;
+        this.deletedProductIds.add(productId);
+        if (catalogNum) this.deletedProductIds.add(catalogNum);
+        this.persistTombstones();
+        const existed = this.fallbackProducts.delete(productId) || (target ? this.fallbackProducts.delete(target.id) : false);
+        const prisma2 = getPrismaClient();
+        if (prisma2?.product) {
+          try {
+            await prisma2.productVariant.deleteMany({ where: { productId } });
+            await prisma2.productImage?.deleteMany?.({ where: { productId } });
+            await prisma2.product.deleteMany({
+              where: {
+                OR: [{ id: productId }, { catalogNumber: catalogNum }]
+              }
+            });
+          } catch (err) {
+            console.warn(`[REPO] Prisma delete error for ${productId}:`, err);
+          }
+        }
+        this.persistCustomProductsToFile();
+        const stillInStore = this.fallbackProducts.has(productId);
+        console.log(`[REPO] DELETE product ${productId} (catalog=${catalogNum}). Existed: ${existed}, Absent: ${!stillInStore}, Remaining: ${this.fallbackProducts.size}`);
+        return true;
+      }
+      async clearAll() {
+        for (const [id, prod] of this.fallbackProducts.entries()) {
+          this.deletedProductIds.add(id);
+          if (prod.catalogNumber) this.deletedProductIds.add(prod.catalogNumber);
+        }
+        this.fallbackProducts.clear();
+        const prisma2 = getPrismaClient();
+        if (prisma2?.product) {
+          try {
+            await prisma2.productVariant?.deleteMany?.({});
+            await prisma2.productImage?.deleteMany?.({});
+            await prisma2.product.deleteMany({});
+          } catch (err) {
+            console.warn("[REPO] Prisma clearAll error:", err);
+          }
+        }
+        this.persistTombstones();
+        this.persistCustomProductsToFile();
+        console.log("[REPO] All products cleared from repository and disk store.");
+        return true;
+      }
+      /**
+       * Remove deleted variants/SKUs from products; if a product has no remaining variants,
+       * delete the parent product cleanly and record its tombstone.
+       */
+      async removeVariants(targetIds) {
+        const removedProductIds = [];
+        const modifiedProductIds = [];
+        if (!Array.isArray(targetIds) || targetIds.length === 0) {
+          return { removedProductIds, modifiedProductIds };
+        }
+        const targetSet = new Set(targetIds.filter((x) => Boolean(x) && x !== "unlinked"));
+        if (targetSet.size === 0) {
+          return { removedProductIds, modifiedProductIds };
+        }
+        let changed = false;
+        const prisma2 = getPrismaClient();
+        for (const [prodId, prod] of Array.from(this.fallbackProducts.entries())) {
+          if (targetSet.has(prodId) || prod.catalogNumber && targetSet.has(prod.catalogNumber)) {
+            this.deletedProductIds.add(prod.id);
+            if (prod.catalogNumber) this.deletedProductIds.add(prod.catalogNumber);
+            this.fallbackProducts.delete(prodId);
+            removedProductIds.push(prodId);
+            changed = true;
+            if (prisma2?.product) {
+              try {
+                await prisma2.productVariant?.deleteMany?.({ where: { productId: prod.id } });
+                await prisma2.productImage?.deleteMany?.({ where: { productId: prod.id } });
+                await prisma2.product.deleteMany({ where: { id: prod.id } });
+              } catch {
+              }
+            }
+            continue;
+          }
+          if (!Array.isArray(prod.variants) || prod.variants.length === 0) continue;
+          const matchedVariants = prod.variants.filter(
+            (v) => targetSet.has(v.id) || targetSet.has(`inv-${v.id}`) || v.sku && targetSet.has(v.sku)
+          );
+          if (matchedVariants.length === 0) continue;
+          const remainingVariants = prod.variants.filter((v) => !matchedVariants.includes(v));
+          if (remainingVariants.length === 0) {
+            this.deletedProductIds.add(prod.id);
+            if (prod.catalogNumber) this.deletedProductIds.add(prod.catalogNumber);
+            this.fallbackProducts.delete(prodId);
+            removedProductIds.push(prodId);
+            if (prisma2?.product) {
+              try {
+                await prisma2.productVariant?.deleteMany?.({ where: { productId: prod.id } });
+                await prisma2.productImage?.deleteMany?.({ where: { productId: prod.id } });
+                await prisma2.product.deleteMany({ where: { id: prod.id } });
+              } catch {
+              }
+            }
+          } else {
+            const totalStock = remainingVariants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0);
+            prod.variants = remainingVariants;
+            prod.stock = totalStock;
+            prod.inStock = totalStock > 0;
+            prod.updatedAt = /* @__PURE__ */ new Date();
+            this.fallbackProducts.set(prodId, prod);
+            modifiedProductIds.push(prodId);
+            if (prisma2?.productVariant) {
+              try {
+                await prisma2.productVariant.deleteMany({
+                  where: {
+                    id: { in: matchedVariants.map((v) => v.id) }
+                  }
+                });
+                await prisma2.product.updateMany({
+                  where: { id: prod.id },
+                  data: { stock: totalStock, inStock: totalStock > 0, updatedAt: /* @__PURE__ */ new Date() }
+                });
+              } catch {
+              }
+            }
+          }
+          changed = true;
+        }
+        if (changed) {
+          if (removedProductIds.length > 0) {
+            this.persistTombstones();
+          }
+          this.persistCustomProductsToFile();
+        }
+        return { removedProductIds, modifiedProductIds };
+      }
+      // Categories
+      async getCategories(department, includeDisabled = false) {
+        const counts = /* @__PURE__ */ new Map();
+        for (const p of this.fallbackProducts.values()) {
+          if (p.status !== "PUBLISHED") continue;
+          const ids = new Set(Array.isArray(p.categoryIds) ? p.categoryIds : []);
+          if (p.categoryId) ids.add(p.categoryId);
+          ids.forEach((cid) => counts.set(cid, (counts.get(cid) || 0) + 1));
+        }
+        let list = Array.from(this.fallbackCategories.values()).map((c) => {
+          const enabled = c.isEnabled !== void 0 ? Boolean(c.isEnabled) : c.isActive !== false;
+          return {
+            ...c,
+            isActive: enabled,
+            isEnabled: enabled,
+            productCount: counts.get(c.id) || 0
+          };
+        });
+        if (!includeDisabled) {
+          list = list.filter((c) => c.isActive);
+        }
+        if (department && department !== "ALL") {
+          const deptUpper = department.toUpperCase();
+          list = list.filter((c) => c.department === deptUpper || c.department === "UNISEX" || c.department === "ALL");
+        }
+        return list.sort((a, b) => a.displayOrder - b.displayOrder);
+      }
+      async getCategoryById(id) {
+        return this.fallbackCategories.get(id) || null;
+      }
+      async getCategoryBySlug(slug) {
+        const clean = slug.toLowerCase().trim();
+        for (const c of this.fallbackCategories.values()) {
+          if (c.slug.toLowerCase() === clean) return c;
+        }
+        return null;
+      }
+      async saveCategory(cat) {
+        const active = cat.isEnabled !== void 0 ? Boolean(cat.isEnabled) : cat.isActive !== false;
+        const cleanSlug = (cat.slug || cat.name).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `category-${Date.now()}`;
+        const normalized = {
+          ...cat,
+          slug: cleanSlug,
+          department: ["ALL", "MEN", "KIDS", "UNISEX"].includes(String(cat.department || "").toUpperCase()) ? String(cat.department).toUpperCase() : "MEN",
+          parentId: cat.parentId || null,
+          isActive: active,
+          isEnabled: active,
+          showInNav: cat.showInNav !== false,
+          displayOrder: Number.isFinite(Number(cat.displayOrder)) ? Number(cat.displayOrder) : 99
+        };
+        const upsertCategoryToDb = async (db) => {
+          await db.category.upsert({
+            where: { id: normalized.id },
+            create: {
+              id: normalized.id,
+              name: normalized.name,
+              slug: normalized.slug,
+              department: normalized.department,
+              parentId: normalized.parentId || null,
+              description: normalized.description || null,
+              image: normalized.image || null,
+              bannerImage: normalized.bannerImage || null,
+              seoTitle: normalized.seoTitle || null,
+              seoDescription: normalized.seoDescription || null,
+              displayOrder: normalized.displayOrder,
+              isActive: normalized.isActive,
+              showInNav: normalized.showInNav !== false
+            },
+            update: {
+              name: normalized.name,
+              slug: normalized.slug,
+              department: normalized.department,
+              parentId: normalized.parentId || null,
+              description: normalized.description || null,
+              image: normalized.image || null,
+              bannerImage: normalized.bannerImage || null,
+              seoTitle: normalized.seoTitle || null,
+              seoDescription: normalized.seoDescription || null,
+              displayOrder: normalized.displayOrder,
+              isActive: normalized.isActive,
+              showInNav: normalized.showInNav !== false
+            }
+          });
+        };
+        await mediaWriteCoordinator.executeCoordinatedWrite({
+          payload: { image: normalized.image, bannerImage: normalized.bannerImage },
+          executeInTx: async (tx, verifiedKeys) => {
+            if (tx?.category) {
+              await upsertCategoryToDb(tx);
+              return;
+            }
+            const prisma2 = getPrismaClient();
+            if (prisma2?.category) {
+              if (verifiedKeys.length > 0) {
+                await upsertCategoryToDb(prisma2);
+              } else {
+                try {
+                  await upsertCategoryToDb(prisma2);
+                } catch (err) {
+                  console.warn("[REPO] Prisma saveCategory note:", err?.message || err);
+                }
+              }
+            }
+          }
+        });
+        this.fallbackCategories.set(normalized.id, normalized);
+        this.persistCategoriesToDisk();
+        return normalized;
+      }
+      async assignProductsToCategory(categoryId, productIds) {
+        const targetSet = new Set(productIds.filter(Boolean));
+        let changed = false;
+        let assignedCount = 0;
+        for (const product of this.fallbackProducts.values()) {
+          const currentSet = new Set(Array.isArray(product.categoryIds) ? product.categoryIds : []);
+          if (product.categoryId) currentSet.add(product.categoryId);
+          const had = currentSet.has(categoryId);
+          const shouldHave = targetSet.has(product.id);
+          if (shouldHave) assignedCount++;
+          if (had !== shouldHave) {
+            if (shouldHave) {
+              currentSet.add(categoryId);
+            } else {
+              currentSet.delete(categoryId);
+            }
+            const nextArr = Array.from(currentSet);
+            product.categoryIds = nextArr;
+            if (product.categoryId === categoryId && !shouldHave) {
+              product.categoryId = nextArr[0];
+            } else if (!product.categoryId && shouldHave) {
+              product.categoryId = categoryId;
+            }
+            product.updatedAt = /* @__PURE__ */ new Date();
+            this.fallbackProducts.set(product.id, product);
+            changed = true;
+          }
+        }
+        if (changed) {
+          this.persistCustomProductsToFile();
+        }
+        return { assignedCount };
+      }
+      async deleteCategory(id) {
+        const existed = this.fallbackCategories.delete(id);
+        if (!existed) return { deleted: false, unlinkedProducts: 0 };
+        for (const c of this.fallbackCategories.values()) {
+          if (c.parentId === id) {
+            c.parentId = null;
+            this.fallbackCategories.set(c.id, c);
+          }
+        }
+        this.persistCategoriesToDisk();
+        let unlinkedProducts = 0;
+        for (const p of this.fallbackProducts.values()) {
+          let touched = false;
+          if (Array.isArray(p.categoryIds) && p.categoryIds.includes(id)) {
+            p.categoryIds = p.categoryIds.filter((cid) => cid !== id);
+            touched = true;
+          }
+          if (p.categoryId === id) {
+            p.categoryId = p.categoryIds?.[0];
+            touched = true;
+          }
+          if (touched) {
+            unlinkedProducts++;
+            p.updatedAt = /* @__PURE__ */ new Date();
+            this.fallbackProducts.set(p.id, p);
+          }
+        }
+        if (unlinkedProducts > 0) {
+          this.persistCustomProductsToFile();
+        }
+        const prisma2 = getPrismaClient();
+        if (prisma2?.category) {
+          try {
+            await prisma2.product.updateMany({ where: { categoryId: id }, data: { categoryId: null } });
+            await prisma2.category.deleteMany({ where: { id } });
+          } catch (err) {
+            console.warn("[REPO] Prisma deleteCategory note:", err?.message || err);
+          }
+        }
+        return { deleted: true, unlinkedProducts };
+      }
+      async archiveCategory(id) {
+        const cat = this.fallbackCategories.get(id);
+        if (!cat) return false;
+        cat.isActive = false;
+        cat.isEnabled = false;
+        await this.saveCategory(cat);
+        return true;
+      }
+      // Collections
+      async getCollections() {
+        return Array.from(this.fallbackCollections.values()).sort((a, b) => a.displayOrder - b.displayOrder);
+      }
+      async getCollectionBySlug(slug) {
+        for (const c of this.fallbackCollections.values()) {
+          if (c.slug === slug || c.id === slug) return c;
+        }
+        return null;
+      }
+      // Variants
+      async getVariants(productId) {
+        const p = await this.findById(productId);
+        return p?.variants || [];
+      }
+      async getVariantById(variantIdOrSku) {
+        for (const p of this.fallbackProducts.values()) {
+          const found = p.variants?.find((v) => v.id === variantIdOrSku || v.sku === variantIdOrSku);
+          if (found) return found;
+        }
+        const prisma2 = getPrismaClient();
+        if (prisma2?.productVariant) {
+          try {
+            const found = await prisma2.productVariant.findFirst({
+              where: { OR: [{ id: variantIdOrSku }, { sku: variantIdOrSku }] }
+            });
+            if (found) return found;
+          } catch {
+          }
+        }
+        return null;
+      }
+      async saveVariant(productId, variant) {
+        const p = await this.findById(productId);
+        if (!p) return null;
+        if (!p.variants) p.variants = [];
+        const idx = p.variants.findIndex((v) => v.id === variant.id);
+        if (idx >= 0) {
+          p.variants[idx] = variant;
+        } else {
+          p.variants.push(variant);
+        }
+        await this.save(p);
+        return variant;
+      }
+      async archiveVariant(variantId) {
+        for (const p of this.fallbackProducts.values()) {
+          const v = p.variants?.find((x) => x.id === variantId);
+          if (v) {
+            v.isActive = false;
+            await this.save(p);
+            return true;
+          }
+        }
+        return false;
+      }
+      // Images
+      async getImages(productId) {
+        const p = await this.findById(productId);
+        return p?.imageRecords || [];
+      }
+      async addImage(productId, image) {
+        const p = await this.findById(productId);
+        if (!p) return null;
+        if (!p.imageRecords) p.imageRecords = [];
+        p.imageRecords.push(image);
+        if (!p.images.includes(image.url)) {
+          p.images.push(image.url);
+        }
+        await this.save(p);
+        return image;
+      }
+    };
+    productRepository = new ProductRepository();
+  }
+});
+
+// server/repositories/backInStockRepository.ts
+var backInStockRepository_exports = {};
+__export(backInStockRepository_exports, {
+  backInStockRepository: () => backInStockRepository
+});
+import crypto8 from "crypto";
+import fs10 from "fs";
+import path9 from "path";
+function getSubscriptionsFallbackPath() {
+  return resolveSecureStorePath("back-in-stock-subscriptions.json", ".back-in-stock-subscriptions.json");
+}
+function getCustomerNotificationsFallbackPath() {
+  return resolveSecureStorePath("customer-notifications.json", ".customer-notifications.json");
+}
+function getDeliveriesFallbackPath() {
+  return resolveSecureStorePath("back-in-stock-deliveries.json", ".back-in-stock-deliveries.json");
+}
+function toDateOrNull(val) {
+  if (!val) return null;
+  const d = val instanceof Date ? val : new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function atomicWriteJson(filePath, data) {
+  const dir = path9.dirname(filePath);
+  if (!fs10.existsSync(dir)) fs10.mkdirSync(dir, { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.${crypto8.randomBytes(3).toString("hex")}.tmp`;
+  fs10.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
+  fs10.renameSync(tmp, filePath);
+}
+function normalizeSubscription(raw) {
+  return {
+    id: String(raw.id),
+    productId: String(raw.productId),
+    productName: String(raw.productName || ""),
+    productSlug: raw.productSlug ? String(raw.productSlug) : null,
+    productImage: raw.productImage ? String(raw.productImage) : null,
+    variantId: String(raw.variantId),
+    sku: raw.sku ? String(raw.sku) : null,
+    size: String(raw.size || ""),
+    color: String(raw.color || ""),
+    customerId: raw.customerId ? String(raw.customerId) : null,
+    customerName: raw.customerName ? String(raw.customerName) : null,
+    phoneE164: raw.phoneE164 ? String(raw.phoneE164) : null,
+    email: raw.email ? String(raw.email).toLowerCase() : null,
+    whatsappConsent: Boolean(raw.whatsappConsent),
+    whatsappConsentAt: toDateOrNull(raw.whatsappConsentAt),
+    websiteEnabled: raw.websiteEnabled !== false,
+    browserPushEnabled: Boolean(raw.browserPushEnabled),
+    emailBackupEnabled: Boolean(raw.emailBackupEnabled),
+    status: raw.status || "ACTIVE",
+    whatsappStatus: raw.whatsappStatus || "PENDING",
+    websiteStatus: raw.websiteStatus || "PENDING",
+    browserPushStatus: raw.browserPushStatus || "SKIPPED",
+    emailStatus: raw.emailStatus || "PENDING",
+    lastRestockBatchId: raw.lastRestockBatchId ? String(raw.lastRestockBatchId) : null,
+    lastFailureSummary: raw.lastFailureSummary ? String(raw.lastFailureSummary) : null,
+    notifiedAt: toDateOrNull(raw.notifiedAt),
+    createdAt: toDateOrNull(raw.createdAt) || /* @__PURE__ */ new Date(),
+    updatedAt: toDateOrNull(raw.updatedAt) || /* @__PURE__ */ new Date()
+  };
+}
+function normalizeCustomerNotification(raw) {
+  return {
+    id: String(raw.id),
+    customerId: raw.customerId ? String(raw.customerId) : null,
+    customerEmail: raw.customerEmail ? String(raw.customerEmail).toLowerCase() : null,
+    customerPhone: raw.customerPhone ? String(raw.customerPhone) : null,
+    subscriptionId: raw.subscriptionId ? String(raw.subscriptionId) : null,
+    type: String(raw.type || "BACK_IN_STOCK"),
+    title: String(raw.title || ""),
+    message: String(raw.message || ""),
+    productId: raw.productId ? String(raw.productId) : null,
+    productSlug: raw.productSlug ? String(raw.productSlug) : null,
+    productName: raw.productName ? String(raw.productName) : null,
+    productImage: raw.productImage ? String(raw.productImage) : null,
+    variantId: raw.variantId ? String(raw.variantId) : null,
+    size: raw.size ? String(raw.size) : null,
+    color: raw.color ? String(raw.color) : null,
+    actionUrl: raw.actionUrl ? String(raw.actionUrl) : null,
+    isRead: Boolean(raw.isRead),
+    readAt: toDateOrNull(raw.readAt),
+    browserPushStatus: raw.browserPushStatus || "SKIPPED",
+    browserPushedAt: toDateOrNull(raw.browserPushedAt),
+    idempotencyKey: String(raw.idempotencyKey),
+    createdAt: toDateOrNull(raw.createdAt) || /* @__PURE__ */ new Date(),
+    updatedAt: toDateOrNull(raw.updatedAt) || /* @__PURE__ */ new Date()
+  };
+}
+function normalizeDelivery(raw) {
+  return {
+    id: String(raw.id),
+    subscriptionId: String(raw.subscriptionId || ""),
+    eventType: String(raw.eventType || "BACK_IN_STOCK"),
+    channel: raw.channel === "WHATSAPP" ? "WHATSAPP" : "EMAIL",
+    recipientMask: String(raw.recipientMask || "***"),
+    providerName: String(raw.providerName || ""),
+    providerMessageId: raw.providerMessageId ? String(raw.providerMessageId) : null,
+    idempotencyKey: String(raw.idempotencyKey),
+    status: raw.status || "PENDING",
+    attemptCount: Number(raw.attemptCount || 0),
+    lastAttemptAt: toDateOrNull(raw.lastAttemptAt),
+    sentAt: toDateOrNull(raw.sentAt),
+    deliveredAt: toDateOrNull(raw.deliveredAt),
+    readAt: toDateOrNull(raw.readAt),
+    failureReason: raw.failureReason ? String(raw.failureReason) : null,
+    providerResponseJson: raw.providerResponseJson ? String(raw.providerResponseJson) : null,
+    metadataJson: raw.metadataJson ? String(raw.metadataJson) : null,
+    createdAt: toDateOrNull(raw.createdAt) || /* @__PURE__ */ new Date(),
+    updatedAt: toDateOrNull(raw.updatedAt) || /* @__PURE__ */ new Date()
+  };
+}
+function getPrismaBackInStockDelegate(prisma2) {
+  return prisma2 && prisma2.backInStockSubscription ? prisma2.backInStockSubscription : null;
+}
+function getPrismaCustomerNotificationDelegate(prisma2) {
+  return prisma2 && prisma2.customerNotification ? prisma2.customerNotification : null;
+}
+function getPrismaDeliveryDelegate(prisma2) {
+  return prisma2 && prisma2.notificationDelivery ? prisma2.notificationDelivery : null;
+}
+var FallbackJsonTable, fallbackSubscriptions, fallbackCustomerNotifications, fallbackDeliveries, backInStockRepository;
+var init_backInStockRepository = __esm({
+  "server/repositories/backInStockRepository.ts"() {
+    init_prisma();
+    init_storageHelper();
+    FallbackJsonTable = class {
+      constructor(getPath, normalize) {
+        this.getPath = getPath;
+        this.normalize = normalize;
+        this.map = /* @__PURE__ */ new Map();
+        this.loaded = false;
+        this.loadedPath = null;
+      }
+      ensureLoaded() {
+        const filePath = this.getPath();
+        if (this.loaded && this.loadedPath === filePath) return;
+        this.map.clear();
+        this.loaded = true;
+        this.loadedPath = filePath;
+        try {
+          if (fs10.existsSync(filePath)) {
+            const parsed = JSON.parse(fs10.readFileSync(filePath, "utf-8"));
+            if (Array.isArray(parsed)) {
+              for (const row of parsed) {
+                if (row?.id) {
+                  this.map.set(String(row.id), this.normalize(row));
+                }
+              }
+            }
+          }
+        } catch {
+        }
+      }
+      persist() {
+        try {
+          atomicWriteJson(this.getPath(), Array.from(this.map.values()));
+        } catch {
+        }
+      }
+      all() {
+        this.ensureLoaded();
+        return Array.from(this.map.values());
+      }
+      get(id) {
+        this.ensureLoaded();
+        return this.map.get(id) || null;
+      }
+      set(record) {
+        this.ensureLoaded();
+        this.map.set(record.id, record);
+        this.persist();
+        return record;
+      }
+      clear() {
+        this.map.clear();
+        this.loaded = true;
+        this.loadedPath = this.getPath();
+        this.persist();
+      }
+    };
+    fallbackSubscriptions = new FallbackJsonTable(
+      getSubscriptionsFallbackPath,
+      normalizeSubscription
+    );
+    fallbackCustomerNotifications = new FallbackJsonTable(
+      getCustomerNotificationsFallbackPath,
+      normalizeCustomerNotification
+    );
+    fallbackDeliveries = new FallbackJsonTable(
+      getDeliveriesFallbackPath,
+      normalizeDelivery
+    );
+    backInStockRepository = {
+      async findActiveDuplicate(params) {
+        const cleanVariantId = String(params.variantId || "").trim();
+        const cleanCustomerId = params.customerId ? String(params.customerId).trim() : null;
+        const cleanPhone = params.phoneE164 ? String(params.phoneE164).trim() : null;
+        const cleanEmail = params.email ? String(params.email).trim().toLowerCase() : null;
+        const orClauses = [];
+        if (cleanCustomerId) orClauses.push({ customerId: cleanCustomerId });
+        if (cleanPhone) orClauses.push({ phoneE164: cleanPhone });
+        if (cleanEmail) orClauses.push({ email: cleanEmail });
+        if (orClauses.length === 0) return null;
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaBackInStockDelegate(prisma2);
+        if (delegate) {
+          try {
+            const found = await delegate.findFirst({
+              where: {
+                variantId: cleanVariantId,
+                status: "ACTIVE",
+                OR: orClauses
+              },
+              orderBy: { createdAt: "desc" }
+            });
+            if (found) return normalizeSubscription(found);
+            return null;
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma findActiveDuplicate fallback:", err?.message || err);
+          }
+        }
+        const match = fallbackSubscriptions.all().filter((s) => s.variantId === cleanVariantId && s.status === "ACTIVE").find(
+          (s) => cleanCustomerId && s.customerId === cleanCustomerId || cleanPhone && s.phoneE164 === cleanPhone || cleanEmail && s.email === cleanEmail
+        );
+        return match || null;
+      },
+      async createSubscription(data) {
+        const now = /* @__PURE__ */ new Date();
+        const record = normalizeSubscription({
+          ...data,
+          id: data.id || `bis_${crypto8.randomBytes(10).toString("hex")}`,
+          createdAt: now,
+          updatedAt: now
+        });
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaBackInStockDelegate(prisma2);
+        if (delegate) {
+          try {
+            const created = await delegate.create({
+              data: {
+                id: record.id,
+                productId: record.productId,
+                productName: record.productName,
+                productSlug: record.productSlug,
+                productImage: record.productImage,
+                variantId: record.variantId,
+                sku: record.sku,
+                size: record.size,
+                color: record.color,
+                customerId: record.customerId,
+                customerName: record.customerName,
+                phoneE164: record.phoneE164,
+                email: record.email,
+                whatsappConsent: record.whatsappConsent,
+                whatsappConsentAt: record.whatsappConsentAt,
+                websiteEnabled: record.websiteEnabled,
+                browserPushEnabled: record.browserPushEnabled,
+                emailBackupEnabled: record.emailBackupEnabled,
+                status: record.status,
+                whatsappStatus: record.whatsappStatus,
+                websiteStatus: record.websiteStatus,
+                browserPushStatus: record.browserPushStatus,
+                emailStatus: record.emailStatus,
+                lastRestockBatchId: record.lastRestockBatchId,
+                lastFailureSummary: record.lastFailureSummary,
+                notifiedAt: record.notifiedAt
+              }
+            });
+            return normalizeSubscription(created);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma createSubscription fallback:", err?.message || err);
+          }
+        }
+        return fallbackSubscriptions.set(record);
+      },
+      async updateSubscription(id, patch) {
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaBackInStockDelegate(prisma2);
+        if (delegate) {
+          try {
+            const updated2 = await delegate.update({
+              where: { id },
+              data: { ...patch, updatedAt: /* @__PURE__ */ new Date() }
+            });
+            return normalizeSubscription(updated2);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma updateSubscription fallback:", err?.message || err);
+          }
+        }
+        const existing = fallbackSubscriptions.get(id);
+        if (!existing) return null;
+        const updated = normalizeSubscription({
+          ...existing,
+          ...patch,
+          updatedAt: /* @__PURE__ */ new Date()
+        });
+        return fallbackSubscriptions.set(updated);
+      },
+      async findSubscriptionById(id) {
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaBackInStockDelegate(prisma2);
+        if (delegate) {
+          try {
+            const found = await delegate.findUnique({ where: { id } });
+            return found ? normalizeSubscription(found) : null;
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma findSubscriptionById fallback:", err?.message || err);
+          }
+        }
+        return fallbackSubscriptions.get(id);
+      },
+      async findActiveByVariantId(variantId) {
+        const cleanVariantId = String(variantId || "").trim();
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaBackInStockDelegate(prisma2);
+        if (delegate) {
+          try {
+            const rows = await delegate.findMany({
+              where: { variantId: cleanVariantId, status: "ACTIVE" },
+              orderBy: { createdAt: "asc" }
+            });
+            return rows.map(normalizeSubscription);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma findActiveByVariantId fallback:", err?.message || err);
+          }
+        }
+        return fallbackSubscriptions.all().filter((s) => s.variantId === cleanVariantId && s.status === "ACTIVE").sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      },
+      async listSubscriptions(filter) {
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaBackInStockDelegate(prisma2);
+        if (delegate) {
+          try {
+            const where = {};
+            if (filter?.status && filter.status !== "ALL") where.status = filter.status;
+            if (filter?.productId) where.productId = filter.productId;
+            if (filter?.variantId) where.variantId = filter.variantId;
+            const customerOr = [];
+            if (filter?.customerId) customerOr.push({ customerId: filter.customerId });
+            if (filter?.customerEmail) customerOr.push({ email: filter.customerEmail.toLowerCase() });
+            if (filter?.customerPhone) customerOr.push({ phoneE164: filter.customerPhone });
+            if (customerOr.length > 0) where.OR = customerOr;
+            const rows2 = await delegate.findMany({
+              where,
+              orderBy: { createdAt: "desc" },
+              take: filter?.limit || 250
+            });
+            return rows2.map(normalizeSubscription);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma listSubscriptions fallback:", err?.message || err);
+          }
+        }
+        let rows = fallbackSubscriptions.all();
+        if (filter?.status && filter.status !== "ALL") {
+          rows = rows.filter((s) => s.status === filter.status);
+        }
+        if (filter?.productId) rows = rows.filter((s) => s.productId === filter.productId);
+        if (filter?.variantId) rows = rows.filter((s) => s.variantId === filter.variantId);
+        if (filter?.customerId || filter?.customerEmail || filter?.customerPhone) {
+          const emailLower = filter.customerEmail?.toLowerCase();
+          rows = rows.filter(
+            (s) => filter.customerId && s.customerId === filter.customerId || emailLower && s.email === emailLower || filter.customerPhone && s.phoneE164 === filter.customerPhone
+          );
+        }
+        return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, filter?.limit || 250);
+      },
+      async revokeWhatsAppConsentByPhone(phoneE164) {
+        const cleanPhone = String(phoneE164 || "").trim();
+        if (!cleanPhone) return 0;
+        let count = 0;
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaBackInStockDelegate(prisma2);
+        if (delegate) {
+          try {
+            const res = await delegate.updateMany({
+              where: { phoneE164: cleanPhone, whatsappConsent: true },
+              data: { whatsappConsent: false, updatedAt: /* @__PURE__ */ new Date() }
+            });
+            count = Number(res?.count || 0);
+            return count;
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma revokeWhatsAppConsentByPhone fallback:", err?.message || err);
+          }
+        }
+        for (const sub of fallbackSubscriptions.all()) {
+          if (sub.phoneE164 === cleanPhone && sub.whatsappConsent) {
+            fallbackSubscriptions.set({
+              ...sub,
+              whatsappConsent: false,
+              updatedAt: /* @__PURE__ */ new Date()
+            });
+            count += 1;
+          }
+        }
+        return count;
+      },
+      // ---------------------------------------------------------------------------
+      // Customer Website Notifications Inbox (Durable — persists while offline)
+      // ---------------------------------------------------------------------------
+      async createCustomerNotificationUnique(data) {
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaCustomerNotificationDelegate(prisma2);
+        if (delegate) {
+          try {
+            const existing = await delegate.findUnique({ where: { idempotencyKey: data.idempotencyKey } });
+            if (existing) {
+              return { record: normalizeCustomerNotification(existing), created: false };
+            }
+            const created = await delegate.create({
+              data: {
+                id: data.id || `cnotif_${crypto8.randomBytes(10).toString("hex")}`,
+                customerId: data.customerId,
+                customerEmail: data.customerEmail ? data.customerEmail.toLowerCase() : null,
+                customerPhone: data.customerPhone,
+                subscriptionId: data.subscriptionId,
+                type: data.type || "BACK_IN_STOCK",
+                title: data.title,
+                message: data.message,
+                productId: data.productId,
+                productSlug: data.productSlug,
+                productName: data.productName,
+                productImage: data.productImage,
+                variantId: data.variantId,
+                size: data.size,
+                color: data.color,
+                actionUrl: data.actionUrl,
+                isRead: Boolean(data.isRead),
+                readAt: data.readAt,
+                browserPushStatus: data.browserPushStatus || "SKIPPED",
+                browserPushedAt: data.browserPushedAt,
+                idempotencyKey: data.idempotencyKey
+              }
+            });
+            return { record: normalizeCustomerNotification(created), created: true };
+          } catch (err) {
+            if (err?.code === "P2002") {
+              const existing = await delegate.findUnique({ where: { idempotencyKey: data.idempotencyKey } }).catch(() => null);
+              if (existing) return { record: normalizeCustomerNotification(existing), created: false };
+            }
+            console.warn("[BACK-IN-STOCK] Prisma createCustomerNotificationUnique fallback:", err?.message || err);
+          }
+        }
+        const existingFallback = fallbackCustomerNotifications.all().find((n) => n.idempotencyKey === data.idempotencyKey);
+        if (existingFallback) {
+          return { record: existingFallback, created: false };
+        }
+        const now = /* @__PURE__ */ new Date();
+        const record = normalizeCustomerNotification({
+          ...data,
+          id: data.id || `cnotif_${crypto8.randomBytes(10).toString("hex")}`,
+          createdAt: now,
+          updatedAt: now
+        });
+        fallbackCustomerNotifications.set(record);
+        return { record, created: true };
+      },
+      async findCustomerNotificationById(id) {
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaCustomerNotificationDelegate(prisma2);
+        if (delegate) {
+          try {
+            const found = await delegate.findUnique({ where: { id } });
+            return found ? normalizeCustomerNotification(found) : null;
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma findCustomerNotificationById fallback:", err?.message || err);
+          }
+        }
+        return fallbackCustomerNotifications.get(id);
+      },
+      async listCustomerNotifications(identity) {
+        const orClauses = [];
+        if (identity.customerId) orClauses.push({ customerId: String(identity.customerId) });
+        if (identity.email) orClauses.push({ customerEmail: String(identity.email).toLowerCase() });
+        if (identity.phoneE164) orClauses.push({ customerPhone: String(identity.phoneE164) });
+        if (orClauses.length === 0) return [];
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaCustomerNotificationDelegate(prisma2);
+        if (delegate) {
+          try {
+            const rows = await delegate.findMany({
+              where: { OR: orClauses },
+              orderBy: { createdAt: "desc" },
+              take: identity.limit || 50
+            });
+            return rows.map(normalizeCustomerNotification);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma listCustomerNotifications fallback:", err?.message || err);
+          }
+        }
+        const emailLower = identity.email ? String(identity.email).toLowerCase() : null;
+        return fallbackCustomerNotifications.all().filter(
+          (n) => identity.customerId && n.customerId === identity.customerId || emailLower && n.customerEmail === emailLower || identity.phoneE164 && n.customerPhone === identity.phoneE164
+        ).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, identity.limit || 50);
+      },
+      async markCustomerNotificationRead(id) {
+        const now = /* @__PURE__ */ new Date();
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaCustomerNotificationDelegate(prisma2);
+        let updated = null;
+        if (delegate) {
+          try {
+            const row = await delegate.update({
+              where: { id },
+              data: { isRead: true, readAt: now, updatedAt: now }
+            });
+            updated = normalizeCustomerNotification(row);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma markCustomerNotificationRead fallback:", err?.message || err);
+          }
+        }
+        if (!updated) {
+          const existing = fallbackCustomerNotifications.get(id);
+          if (!existing) return null;
+          updated = normalizeCustomerNotification({ ...existing, isRead: true, readAt: now, updatedAt: now });
+          fallbackCustomerNotifications.set(updated);
+        }
+        if (updated.subscriptionId) {
+          await this.updateSubscription(updated.subscriptionId, { websiteStatus: "READ" }).catch(() => {
+          });
+        }
+        return updated;
+      },
+      async markAllCustomerNotificationsRead(identity) {
+        const list = await this.listCustomerNotifications({ ...identity, limit: 200 });
+        let count = 0;
+        for (const notif of list) {
+          if (!notif.isRead) {
+            const res = await this.markCustomerNotificationRead(notif.id);
+            if (res) count += 1;
+          }
+        }
+        return count;
+      },
+      async updateBrowserPushStatus(notificationId, status) {
+        const now = /* @__PURE__ */ new Date();
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaCustomerNotificationDelegate(prisma2);
+        let updated = null;
+        if (delegate) {
+          try {
+            const row = await delegate.update({
+              where: { id: notificationId },
+              data: {
+                browserPushStatus: status,
+                browserPushedAt: status === "DELIVERED" ? now : void 0,
+                updatedAt: now
+              }
+            });
+            updated = normalizeCustomerNotification(row);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma updateBrowserPushStatus fallback:", err?.message || err);
+          }
+        }
+        if (!updated) {
+          const existing = fallbackCustomerNotifications.get(notificationId);
+          if (!existing) return null;
+          updated = normalizeCustomerNotification({
+            ...existing,
+            browserPushStatus: status,
+            browserPushedAt: status === "DELIVERED" ? now : existing.browserPushedAt,
+            updatedAt: now
+          });
+          fallbackCustomerNotifications.set(updated);
+        }
+        if (updated.subscriptionId) {
+          await this.updateSubscription(updated.subscriptionId, { browserPushStatus: status }).catch(() => {
+          });
+        }
+        return updated;
+      },
+      // ---------------------------------------------------------------------------
+      // Durable External Channel Deliveries (WhatsApp & Email)
+      // ---------------------------------------------------------------------------
+      async findDeliveryByIdempotencyKey(idempotencyKey) {
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaDeliveryDelegate(prisma2);
+        if (delegate) {
+          try {
+            const found = await delegate.findUnique({ where: { idempotencyKey } });
+            return found ? normalizeDelivery(found) : null;
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma findDeliveryByIdempotencyKey fallback:", err?.message || err);
+          }
+        }
+        return fallbackDeliveries.all().find((d) => d.idempotencyKey === idempotencyKey) || null;
+      },
+      async createDelivery(data) {
+        const now = /* @__PURE__ */ new Date();
+        const record = normalizeDelivery({
+          ...data,
+          id: data.id || `bisdel_${crypto8.randomBytes(10).toString("hex")}`,
+          createdAt: now,
+          updatedAt: now
+        });
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaDeliveryDelegate(prisma2);
+        if (delegate) {
+          try {
+            const created = await delegate.create({
+              data: {
+                id: record.id,
+                subscriberId: null,
+                campaignId: null,
+                orderId: null,
+                subscriptionId: record.subscriptionId,
+                eventType: record.eventType,
+                channel: record.channel,
+                recipientMask: record.recipientMask,
+                providerName: record.providerName,
+                providerMessageId: record.providerMessageId,
+                idempotencyKey: record.idempotencyKey,
+                status: record.status,
+                attemptCount: record.attemptCount,
+                lastAttemptAt: record.lastAttemptAt,
+                sentAt: record.sentAt,
+                deliveredAt: record.deliveredAt,
+                readAt: record.readAt,
+                failureReason: record.failureReason,
+                providerResponseJson: record.providerResponseJson,
+                metadataJson: record.metadataJson
+              }
+            });
+            return normalizeDelivery(created);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma createDelivery fallback:", err?.message || err);
+          }
+        }
+        return fallbackDeliveries.set(record);
+      },
+      async updateDelivery(id, patch) {
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaDeliveryDelegate(prisma2);
+        if (delegate) {
+          try {
+            const updated2 = await delegate.update({
+              where: { id },
+              data: { ...patch, updatedAt: /* @__PURE__ */ new Date() }
+            });
+            return normalizeDelivery(updated2);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma updateDelivery fallback:", err?.message || err);
+          }
+        }
+        const existing = fallbackDeliveries.get(id);
+        if (!existing) return null;
+        const updated = normalizeDelivery({ ...existing, ...patch, updatedAt: /* @__PURE__ */ new Date() });
+        return fallbackDeliveries.set(updated);
+      },
+      async listDeliveriesBySubscriptionIds(subscriptionIds) {
+        if (subscriptionIds.length === 0) return [];
+        const prisma2 = getPrismaClient();
+        const delegate = getPrismaDeliveryDelegate(prisma2);
+        if (delegate) {
+          try {
+            const rows = await delegate.findMany({
+              where: { subscriptionId: { in: subscriptionIds } },
+              orderBy: { createdAt: "desc" }
+            });
+            return rows.map(normalizeDelivery);
+          } catch (err) {
+            console.warn("[BACK-IN-STOCK] Prisma listDeliveriesBySubscriptionIds fallback:", err?.message || err);
+          }
+        }
+        const set = new Set(subscriptionIds);
+        return fallbackDeliveries.all().filter((d) => set.has(d.subscriptionId)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      },
+      async syncWebhookDeliveryStatusToSubscription(subscriptionId, channel, status, failureReason) {
+        if (!subscriptionId) return;
+        if (channel === "WHATSAPP") {
+          await this.updateSubscription(subscriptionId, {
+            whatsappStatus: status,
+            ...status === "FAILED" && failureReason ? { lastFailureSummary: `WhatsApp: ${failureReason}` } : {}
+          }).catch(() => {
+          });
+        } else if (channel === "EMAIL") {
+          const emailStatus = status === "READ" ? "DELIVERED" : status;
+          await this.updateSubscription(subscriptionId, {
+            emailStatus,
+            ...status === "FAILED" && failureReason ? { lastFailureSummary: `Email: ${failureReason}` } : {}
+          }).catch(() => {
+          });
+        }
+      },
+      resetFallbackStoreForTests() {
+        fallbackSubscriptions.clear();
+        fallbackCustomerNotifications.clear();
+        fallbackDeliveries.clear();
+      }
+    };
+  }
+});
+
+// server/services/notifications/whatsappCloudService.ts
+import crypto9 from "crypto";
+function getWhatsAppProviderStatus() {
+  const accessToken = String(process.env.WHATSAPP_ACCESS_TOKEN || "").trim();
+  const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || "").trim();
+  const defaultTemplateName = String(process.env.WHATSAPP_TEMPLATE_NAME || "").trim();
+  const defaultTemplateLang = String(process.env.WHATSAPP_TEMPLATE_LANG || "en").trim() || "en";
+  const verifyToken = String(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || "").trim();
+  const appSecret = String(process.env.WHATSAPP_APP_SECRET || "").trim();
+  const missingVars = [];
+  if (!accessToken) missingVars.push("WHATSAPP_ACCESS_TOKEN");
+  if (!phoneNumberId) missingVars.push("WHATSAPP_PHONE_NUMBER_ID");
+  return {
+    configured: Boolean(accessToken) && Boolean(phoneNumberId),
+    templateConfigured: Boolean(defaultTemplateName),
+    webhookVerifyConfigured: Boolean(verifyToken),
+    appSecretConfigured: Boolean(appSecret),
+    defaultTemplateName,
+    defaultTemplateLang,
+    missingVars
+  };
+}
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+async function sendWhatsAppTemplateMessage(input) {
+  const status = getWhatsAppProviderStatus();
+  const prisma2 = getPrismaClient();
+  if (!status.configured) {
+    const errorMsg = `Meta WhatsApp Cloud API is not configured (missing: ${status.missingVars.join(", ")}).`;
+    if (input.deliveryId && prisma2?.notificationDelivery) {
+      await prisma2.notificationDelivery.update({
+        where: { id: input.deliveryId },
+        data: {
+          status: "FAILED",
+          attemptCount: { increment: 1 },
+          lastAttemptAt: /* @__PURE__ */ new Date(),
+          failureReason: errorMsg
+        }
+      }).catch(() => {
+      });
+    }
+    return { success: false, error: errorMsg, configMissing: true, attempts: 0 };
+  }
+  const allowFallback = input.allowDefaultTemplateFallback !== false;
+  const templateName = String(
+    input.templateName || (allowFallback ? status.defaultTemplateName : "") || ""
+  ).trim();
+  const templateLang = String(input.templateLang || status.defaultTemplateLang || "en").trim() || "en";
+  if (!templateName) {
+    const errorMsg = allowFallback ? "WhatsApp approved template name is required (WHATSAPP_TEMPLATE_NAME or campaign template)." : "WhatsApp approved template name is not configured for this notification event.";
+    if (input.deliveryId && prisma2?.notificationDelivery) {
+      await prisma2.notificationDelivery.update({
+        where: { id: input.deliveryId },
+        data: {
+          status: "FAILED",
+          attemptCount: { increment: 1 },
+          lastAttemptAt: /* @__PURE__ */ new Date(),
+          failureReason: errorMsg
+        }
+      }).catch(() => {
+      });
+    }
+    return { success: false, error: errorMsg, configMissing: true, attempts: 0 };
+  }
+  const accessToken = String(process.env.WHATSAPP_ACCESS_TOKEN).trim();
+  const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID).trim();
+  const recipientDigits = String(input.toE164 || "").replace(/[^\d]/g, "");
+  if (!recipientDigits || recipientDigits.length < 7) {
+    const invalidPhoneErr = "Invalid E.164 WhatsApp recipient number.";
+    if (input.deliveryId && prisma2?.notificationDelivery) {
+      await prisma2.notificationDelivery.update({
+        where: { id: input.deliveryId },
+        data: {
+          status: "FAILED",
+          attemptCount: { increment: 1 },
+          lastAttemptAt: /* @__PURE__ */ new Date(),
+          failureReason: invalidPhoneErr
+        }
+      }).catch(() => {
+      });
+    }
+    return {
+      success: false,
+      error: invalidPhoneErr,
+      attempts: 0
+    };
+  }
+  const components = [];
+  if (Array.isArray(input.bodyParameters) && input.bodyParameters.length > 0) {
+    components.push({
+      type: "body",
+      parameters: input.bodyParameters.map((val) => ({
+        type: "text",
+        text: String(val)
+      }))
+    });
+  }
+  if (input.buttonUrlSuffix) {
+    components.push({
+      type: "button",
+      sub_type: "url",
+      index: "0",
+      parameters: [{ type: "text", text: String(input.buttonUrlSuffix) }]
+    });
+  }
+  const payload = {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: recipientDigits,
+    type: "template",
+    template: {
+      name: templateName,
+      language: { code: templateLang },
+      ...components.length > 0 ? { components } : {}
+    }
+  };
+  const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`;
+  const maxAttempts = 3;
+  const baseDelay = typeof input.retryDelayMs === "number" ? input.retryDelayMs : 300;
+  let attempts = 0;
+  let lastError = "WhatsApp Cloud API delivery failed";
+  let lastRaw = void 0;
+  for (let i = 0; i < maxAttempts; i++) {
+    attempts += 1;
+    if (input.deliveryId && prisma2?.notificationDelivery) {
+      await prisma2.notificationDelivery.update({
+        where: { id: input.deliveryId },
+        data: {
+          status: "SENDING",
+          attemptCount: { increment: 1 },
+          lastAttemptAt: /* @__PURE__ */ new Date()
+        }
+      }).catch(() => {
+      });
+    }
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(payload)
+      });
+      const rawText = await resp.text();
+      let parsed = rawText;
+      try {
+        parsed = rawText ? JSON.parse(rawText) : {};
+      } catch {
+      }
+      lastRaw = parsed;
+      const msgId = parsed?.messages?.[0]?.id;
+      if (resp.ok && msgId) {
+        if (input.deliveryId && prisma2?.notificationDelivery) {
+          await prisma2.notificationDelivery.update({
+            where: { id: input.deliveryId },
+            data: {
+              status: "SENT",
+              providerMessageId: String(msgId),
+              sentAt: /* @__PURE__ */ new Date(),
+              failureReason: null,
+              providerResponseJson: JSON.stringify({ id: msgId, status: resp.status })
+            }
+          }).catch(() => {
+          });
+        }
+        return {
+          success: true,
+          providerMessageId: String(msgId),
+          attempts,
+          rawResponse: parsed
+        };
+      }
+      lastError = parsed?.error?.error_user_msg || parsed?.error?.message || `Meta Graph API returned HTTP ${resp.status}`;
+      const retryable = resp.status === 429 || resp.status >= 500;
+      if (!retryable || i === maxAttempts - 1) {
+        break;
+      }
+      if (baseDelay > 0) {
+        await sleep(baseDelay * Math.pow(2, i));
+      }
+    } catch (err) {
+      lastError = err?.message || "Network error calling Meta Graph API";
+      if (i === maxAttempts - 1) break;
+      if (baseDelay > 0) {
+        await sleep(baseDelay * Math.pow(2, i));
+      }
+    }
+  }
+  if (input.deliveryId && prisma2?.notificationDelivery) {
+    await prisma2.notificationDelivery.update({
+      where: { id: input.deliveryId },
+      data: {
+        status: "FAILED",
+        failureReason: lastError,
+        providerResponseJson: lastRaw !== void 0 ? JSON.stringify(lastRaw).slice(0, 2e3) : void 0
+      }
+    }).catch(() => {
+    });
+  }
+  return {
+    success: false,
+    error: lastError,
+    attempts,
+    rawResponse: lastRaw
+  };
+}
+function verifyMetaWebhookSignature(params) {
+  const appSecret = String(params.appSecret || "").trim();
+  if (!appSecret) {
+    return { valid: false, reason: "WHATSAPP_APP_SECRET is not configured." };
+  }
+  const header = String(params.signatureHeader || "").trim();
+  if (!header.startsWith("sha256=")) {
+    return { valid: false, reason: "Missing or invalid X-Hub-Signature-256 header." };
+  }
+  const providedHex = header.slice(7).trim();
+  const expectedHex = crypto9.createHmac("sha256", appSecret).update(params.rawBody, "utf8").digest("hex");
+  const providedBuf = Buffer.from(providedHex, "hex");
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  if (providedBuf.length === 0 || providedBuf.length !== expectedBuf.length || !crypto9.timingSafeEqual(providedBuf, expectedBuf)) {
+    return { valid: false, reason: "WhatsApp webhook HMAC signature verification failed." };
+  }
+  return { valid: true };
+}
+var init_whatsappCloudService = __esm({
+  "server/services/notifications/whatsappCloudService.ts"() {
+    init_prisma();
+  }
+});
+
+// server/services/notifications/resendEmailService.ts
+import crypto10 from "crypto";
+function resolveResendApiKey() {
+  return String(process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || "").trim();
+}
+function getEmailProviderStatus() {
+  const provider = String(process.env.EMAIL_PROVIDER || "resend").trim().toLowerCase();
+  const apiKey = resolveResendApiKey();
+  const fromAddr = String(process.env.EMAIL_FROM_ADDRESS || "").trim();
+  const webhookSecret = String(process.env.EMAIL_WEBHOOK_SECRET || "").trim();
+  const missingVars = [];
+  if (provider !== "resend") missingVars.push('EMAIL_PROVIDER (must be "resend")');
+  if (!apiKey) missingVars.push("RESEND_API_KEY (or EMAIL_API_KEY)");
+  if (!fromAddr) missingVars.push("EMAIL_FROM_ADDRESS");
+  return {
+    provider,
+    configured: provider === "resend" && Boolean(apiKey) && Boolean(fromAddr),
+    fromAddressConfigured: Boolean(fromAddr),
+    webhookSecretConfigured: Boolean(webhookSecret),
+    missingVars
+  };
+}
+function buildEarlyAccessEmailTemplates(params) {
+  const appUrl = (params.appUrl || "https://toriwear.com").replace(/\/+$/, "");
+  const unsubscribeUrl = params.unsubscribeUrl;
+  const safeUnsubscribeHtml = unsubscribeUrl.replace(/"/g, "&quot;");
+  const couponSectionHtml = params.couponActive && params.couponCode ? `<div style="margin:24px 0;padding:16px 20px;border:1px dashed #ef4444;border-radius:12px;background:#160b0e;text-align:center;">
+          <div style="font-size:11px;letter-spacing:2px;color:#fca5a5;text-transform:uppercase;font-weight:700;">Early Access Benefit Code</div>
+          <div style="margin-top:8px;font-size:24px;letter-spacing:4px;font-weight:900;color:#ffffff;font-family:monospace;">${params.couponCode}</div>
+          <div style="margin-top:6px;font-size:12px;color:#d4d4d8;">Subject to active store eligibility, minimum order rules, and per-user limits at checkout.</div>
+        </div>` : "";
+  const couponSectionText = params.couponActive && params.couponCode ? `
+Early Access Code: ${params.couponCode} (subject to active eligibility, minimum order, and per-user limits at checkout)
+` : "";
+  if (params.type === "CONFIRMATION") {
+    const subject2 = params.subject || "You\u2019re on the TORIWEAR Priority Access List";
+    const html2 = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#07070b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07070b;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width:560px;background:#111118;border:1px solid #27272a;border-radius:16px;padding:32px;">
+          <tr>
+            <td>
+              <div style="font-size:11px;letter-spacing:3px;color:#ef4444;font-weight:700;text-transform:uppercase;">TORIWEAR PRIORITY ACCESS</div>
+              <h1 style="margin:12px 0 8px;font-size:26px;line-height:1.2;color:#ffffff;font-weight:800;">YOUR SPOT IN THE VAULT IS CONFIRMED.</h1>
+              <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#a1a1aa;">
+                You\u2019ve been registered for the upcoming 240 GSM heavyweight anime streetwear drop. We will message you only for the drop unlock and any priority access notices you consented to receive.
+              </p>
+              ${couponSectionHtml}
+              <div style="margin:24px 0;">
+                <a href="${appUrl}" style="display:inline-block;padding:12px 24px;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;border-radius:10px;letter-spacing:1px;text-transform:uppercase;">Visit TORIWEAR</a>
+              </div>
+              <hr style="border:none;border-top:1px solid #27272a;margin:24px 0;" />
+              <p style="margin:0;font-size:11px;line-height:1.6;color:#71717a;">
+                You received this confirmation because you subscribed on TORIWEAR.<br/>
+                Don\u2019t want email drop alerts? <a href="${safeUnsubscribeHtml}" style="color:#a1a1aa;text-decoration:underline;">Unsubscribe from email alerts</a>.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+    const text2 = `TORIWEAR PRIORITY ACCESS \u2014 CONFIRMED
+
+You\u2019re registered for our upcoming 240 GSM heavyweight anime streetwear drop.
+${couponSectionText}
+Visit TORIWEAR: ${appUrl}
+
+Unsubscribe from email alerts anytime: ${unsubscribeUrl}`;
+    return { subject: subject2, html: html2, text: text2 };
+  }
+  const subject = params.subject || "THE TORIWEAR VAULT IS NOW LIVE";
+  const headline = params.headline || "THE VAULT HAS UNLOCKED.";
+  const bodyCopy = params.bodyText || "Our new 240 GSM combed cotton anime streetwear drop is now live. Priority access members get first pick before sizes sell out.";
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#07070b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07070b;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width:560px;background:#111118;border:1px solid #27272a;border-radius:16px;padding:32px;">
+          <tr>
+            <td>
+              <div style="font-size:11px;letter-spacing:3px;color:#ef4444;font-weight:700;text-transform:uppercase;">TORIWEAR DROP ALERT</div>
+              <h1 style="margin:12px 0 8px;font-size:26px;line-height:1.2;color:#ffffff;font-weight:800;">${headline.replace(/</g, "&lt;")}</h1>
+              <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#d4d4d8;">
+                ${bodyCopy.replace(/</g, "&lt;").replace(/\n/g, "<br/>")}
+              </p>
+              ${couponSectionHtml}
+              <div style="margin:24px 0;">
+                <a href="${appUrl}" style="display:inline-block;padding:12px 24px;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;border-radius:10px;letter-spacing:1px;text-transform:uppercase;">Shop The Drop Now</a>
+              </div>
+              <hr style="border:none;border-top:1px solid #27272a;margin:24px 0;" />
+              <p style="margin:0;font-size:11px;line-height:1.6;color:#71717a;">
+                You received this launch notification because you opted in to TORIWEAR Early Access alerts.<br/>
+                <a href="${safeUnsubscribeHtml}" style="color:#a1a1aa;text-decoration:underline;">Unsubscribe instantly</a>.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+  const text = `${headline}
+
+${bodyCopy}
+${couponSectionText}
+Shop now: ${appUrl}
+
+Unsubscribe instantly: ${unsubscribeUrl}`;
+  return { subject, html, text };
+}
+function sleep2(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+async function sendResendEmail(input) {
+  const status = getEmailProviderStatus();
+  const prisma2 = getPrismaClient();
+  if (!status.configured) {
+    const errorMsg = `Resend email provider is not configured (missing: ${status.missingVars.join(", ")}).`;
+    if (input.deliveryId && prisma2?.notificationDelivery) {
+      await prisma2.notificationDelivery.update({
+        where: { id: input.deliveryId },
+        data: {
+          status: "FAILED",
+          attemptCount: { increment: 1 },
+          lastAttemptAt: /* @__PURE__ */ new Date(),
+          failureReason: errorMsg
+        }
+      }).catch(() => {
+      });
+    }
+    return { success: false, error: errorMsg, configMissing: true, attempts: 0 };
+  }
+  const apiKey = resolveResendApiKey();
+  const fromAddress = String(process.env.EMAIL_FROM_ADDRESS).trim();
+  const replyTo = String(process.env.EMAIL_REPLY_TO || "").trim() || void 0;
+  const maxAttempts = 3;
+  const baseDelay = typeof input.retryDelayMs === "number" ? input.retryDelayMs : 300;
+  let attempts = 0;
+  let lastError = "Email delivery failed";
+  let lastRaw = void 0;
+  for (let i = 0; i < maxAttempts; i++) {
+    attempts += 1;
+    if (input.deliveryId && prisma2?.notificationDelivery) {
+      await prisma2.notificationDelivery.update({
+        where: { id: input.deliveryId },
+        data: {
+          status: "SENDING",
+          attemptCount: { increment: 1 },
+          lastAttemptAt: /* @__PURE__ */ new Date()
+        }
+      }).catch(() => {
+      });
+    }
+    try {
+      const headers = {
+        "X-Entity-Ref-ID": input.idempotencyKey
+      };
+      if (input.unsubscribeUrl && input.unsubscribeUrl.trim()) {
+        headers["List-Unsubscribe"] = `<${input.unsubscribeUrl.trim()}>`;
+        headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
+      }
+      const payload = {
+        from: fromAddress,
+        to: [input.to],
+        subject: input.subject,
+        html: input.html,
+        text: input.text,
+        headers
+      };
+      if (replyTo) payload.reply_to = replyTo;
+      if (input.tags && input.tags.length > 0) payload.tags = input.tags;
+      const resp = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": input.idempotencyKey
+        },
+        body: JSON.stringify(payload)
+      });
+      const rawText = await resp.text();
+      let parsed = rawText;
+      try {
+        parsed = rawText ? JSON.parse(rawText) : {};
+      } catch {
+      }
+      lastRaw = parsed;
+      if (resp.ok && parsed?.id) {
+        if (input.deliveryId && prisma2?.notificationDelivery) {
+          await prisma2.notificationDelivery.update({
+            where: { id: input.deliveryId },
+            data: {
+              status: "SENT",
+              providerMessageId: String(parsed.id),
+              sentAt: /* @__PURE__ */ new Date(),
+              failureReason: null,
+              providerResponseJson: JSON.stringify({ id: parsed.id, status: resp.status })
+            }
+          }).catch(() => {
+          });
+        }
+        return {
+          success: true,
+          providerMessageId: String(parsed.id),
+          attempts,
+          rawResponse: parsed
+        };
+      }
+      lastError = parsed?.message || parsed?.error?.message || `Resend API returned HTTP ${resp.status}`;
+      const retryable = resp.status === 429 || resp.status >= 500;
+      if (!retryable || i === maxAttempts - 1) {
+        break;
+      }
+      if (baseDelay > 0) {
+        await sleep2(baseDelay * Math.pow(2, i));
+      }
+    } catch (err) {
+      lastError = err?.message || "Network error calling Resend API";
+      if (i === maxAttempts - 1) break;
+      if (baseDelay > 0) {
+        await sleep2(baseDelay * Math.pow(2, i));
+      }
+    }
+  }
+  if (input.deliveryId && prisma2?.notificationDelivery) {
+    await prisma2.notificationDelivery.update({
+      where: { id: input.deliveryId },
+      data: {
+        status: "FAILED",
+        failureReason: lastError,
+        providerResponseJson: lastRaw !== void 0 ? JSON.stringify(lastRaw).slice(0, 2e3) : void 0
+      }
+    }).catch(() => {
+    });
+  }
+  return {
+    success: false,
+    error: lastError,
+    attempts,
+    rawResponse: lastRaw
+  };
+}
+function verifyResendWebhookSignature(params) {
+  const secret = String(params.secret || "").trim();
+  if (!secret) {
+    return { valid: false, reason: "EMAIL_WEBHOOK_SECRET is not configured." };
+  }
+  const getHeader = (name) => {
+    const val = params.headers[name] ?? params.headers[name.toLowerCase()];
+    return Array.isArray(val) ? String(val[0] || "") : String(val || "");
+  };
+  const svixId = getHeader("svix-id").trim();
+  const svixTimestamp = getHeader("svix-timestamp").trim();
+  const svixSignature = getHeader("svix-signature").trim();
+  if (!svixId || !svixTimestamp || !svixSignature) {
+    return { valid: false, reason: "Missing required Svix webhook headers." };
+  }
+  const tsNum = Number(svixTimestamp);
+  const tolerance = params.toleranceSeconds ?? 300;
+  if (!Number.isFinite(tsNum) || Math.abs(Math.floor(Date.now() / 1e3) - tsNum) > tolerance) {
+    return { valid: false, reason: "Webhook timestamp outside allowed tolerance window." };
+  }
+  const keyBytes = secret.startsWith("whsec_") ? Buffer.from(secret.slice(6), "base64") : Buffer.from(secret, "utf8");
+  const signedContent = `${svixId}.${svixTimestamp}.${params.rawBody}`;
+  const expectedSig = crypto10.createHmac("sha256", keyBytes).update(signedContent).digest("base64");
+  const signatures = svixSignature.split(/\s+/).map((part) => {
+    const idx = part.indexOf(",");
+    return idx !== -1 ? { version: part.slice(0, idx), sig: part.slice(idx + 1) } : null;
+  }).filter((entry) => Boolean(entry && entry.version === "v1"));
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  for (const entry of signatures) {
+    const providedBuf = Buffer.from(entry.sig, "utf8");
+    if (providedBuf.length === expectedBuf.length && crypto10.timingSafeEqual(providedBuf, expectedBuf)) {
+      return { valid: true };
+    }
+  }
+  return { valid: false, reason: "Invalid webhook HMAC signature." };
+}
+var init_resendEmailService = __esm({
+  "server/services/notifications/resendEmailService.ts"() {
+    init_prisma();
+  }
+});
+
+// server/services/notifications/orderWhatsAppTemplates.ts
+function formatInrAmount(amount) {
+  const num = Number(amount || 0);
+  if (!Number.isFinite(num)) return "\u20B90";
+  return `\u20B9${Math.round(num).toLocaleString("en-IN")}`;
+}
+function assessOrderCancellationRefund(order) {
+  const payMethod = String(order.paymentMethod || "").toUpperCase();
+  const payStatus = String(order.paymentStatus || "").toUpperCase();
+  const refundStatus = String(order.refundStatus || "").toUpperCase();
+  const refundAmt = typeof order.refundAmount === "number" && order.refundAmount > 0 ? order.refundAmount : order.total;
+  if (payStatus === "REFUNDED" || refundStatus === "REFUND_COMPLETED") {
+    return {
+      code: "REFUND_COMPLETED",
+      shortLabel: "Refund Completed",
+      whatsappSummary: `Refund of ${formatInrAmount(refundAmt)} has been completed to your original payment method.`,
+      emailSummary: `Your refund of ${formatInrAmount(refundAmt)} has been confirmed as completed to your original payment method.`
+    };
+  }
+  if (refundStatus === "PARTIAL_REFUND_COMPLETED") {
+    return {
+      code: "PARTIAL_REFUND_COMPLETED",
+      shortLabel: "Partial Refund Processed",
+      whatsappSummary: `A partial refund of ${formatInrAmount(refundAmt)} has been processed to your original payment method.`,
+      emailSummary: `A partial refund of ${formatInrAmount(refundAmt)} has been processed to your original payment method. Please contact support if you have questions regarding the remaining balance.`
+    };
+  }
+  if (payStatus === "PAID" || refundStatus === "REFUND_INITIATED") {
+    return {
+      code: "REFUND_PENDING_PROCESSING",
+      shortLabel: "Refund Initiated / Pending Confirmation",
+      whatsappSummary: `Your prepaid payment of ${formatInrAmount(order.total)} is queued for refund processing (typically 5\u20137 business days once confirmed by the payment gateway).`,
+      emailSummary: `Because this order was paid online (${formatInrAmount(order.total)}), a refund request has been queued for processing. Please note that the refund is not yet completed\u2014once confirmed by our payment processor, funds typically reflect in 5\u20137 business days.`
+    };
+  }
+  if (payMethod === "COD") {
+    return {
+      code: "NO_CHARGE_COD",
+      shortLabel: "Not Applicable (Cash on Delivery)",
+      whatsappSummary: "No payment was collected (Cash on Delivery), so no refund is required.",
+      emailSummary: "This order was placed with Cash on Delivery (COD). No payment was collected, so no refund is required."
+    };
+  }
+  return {
+    code: "NO_CHARGE_UNPAID",
+    shortLabel: "No Payment Captured",
+    whatsappSummary: "No online payment was captured for this order, so no refund is required.",
+    emailSummary: "No online payment was captured for this order, so no refund is required. If any temporary bank hold appears, it will automatically release per your bank\u2019s schedule."
+  };
+}
+function normalizeOrderPhoneToE164(raw, defaultCountryCode = "91") {
+  const input = String(raw || "").trim();
+  if (!input) return null;
+  let cleaned = input.replace(/[\s\-().]/g, "");
+  if (cleaned.startsWith("00")) {
+    cleaned = `+${cleaned.slice(2)}`;
+  }
+  if (cleaned.startsWith("+")) {
+    const digits = cleaned.slice(1);
+    if (!/^[1-9]\d{7,14}$/.test(digits)) return null;
+    if (/^(\d)\1+$/.test(digits)) return null;
+    return `+${digits}`;
+  }
+  if (!/^\d+$/.test(cleaned)) return null;
+  if (cleaned.length === 11 && cleaned.startsWith("0")) {
+    cleaned = cleaned.slice(1);
+  }
+  if (cleaned.length === 10) {
+    if (/^0+$/.test(cleaned) || /^(\d)\1{9}$/.test(cleaned)) return null;
+    return `+${defaultCountryCode}${cleaned}`;
+  }
+  if (cleaned.length === 12 && cleaned.startsWith(defaultCountryCode)) {
+    const subscriberPart = cleaned.slice(defaultCountryCode.length);
+    if (/^0+$/.test(subscriberPart) || /^(\d)\1{9}$/.test(subscriberPart)) return null;
+    return `+${cleaned}`;
+  }
+  if (/^[1-9]\d{10,14}$/.test(cleaned)) {
+    return `+${cleaned}`;
+  }
+  return null;
+}
+function sanitizeTemplateParam(val, fallback, maxLen = 180) {
+  const clean = String(val || "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+  if (!clean) return fallback;
+  return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}\u2026` : clean;
+}
+function sanitizeTrackingUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return void 0;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+  }
+  return void 0;
+}
+function resolveOrderWhatsAppTemplate(eventType, context) {
+  const spec = ORDER_WHATSAPP_TEMPLATE_SPECS[eventType];
+  const templateName = String(process.env[spec.nameEnvVar] || "").trim();
+  const templateLang = String(process.env[spec.langEnvVar] || process.env.WHATSAPP_TEMPLATE_LANG || "en").trim() || "en";
+  const { order } = context;
+  const customerName = sanitizeTemplateParam(order.customerName, "Customer", 60);
+  const orderNumber = sanitizeTemplateParam(order.orderNumber, order.id, 40);
+  const totalFormatted = formatInrAmount(order.total);
+  const appUrl = String(process.env.APP_URL || process.env.SITE_URL || "https://thetoriwearstore.in").trim().replace(/\/+$/, "");
+  const courierPartner = sanitizeTemplateParam(
+    context.courierPartner || order.courierPartner,
+    "TORIWEAR Logistics Partner",
+    60
+  );
+  const trackingNumber = sanitizeTemplateParam(
+    context.trackingNumber || order.awbNumber || order.courierTrackingNumber,
+    "Pending assignment",
+    60
+  );
+  const safeTrackUrl = sanitizeTrackingUrl(context.trackingUrl) || `${appUrl}/track-order`;
+  let bodyParameters = [];
+  switch (eventType) {
+    case "ORDER_CONFIRMED": {
+      const isCod = String(order.paymentMethod || "").toUpperCase() === "COD";
+      const paymentSummary = isCod ? "Cash on Delivery (Pay at doorstep)" : `Paid via ${sanitizeTemplateParam(order.paymentMethod, "Online Payment", 30)}`;
+      bodyParameters = [customerName, orderNumber, totalFormatted, paymentSummary];
+      break;
+    }
+    case "ORDER_CANCELLED": {
+      const reason = sanitizeTemplateParam(
+        context.cancellationReason || order.cancellationReason,
+        "Order cancelled",
+        120
+      );
+      const refund = assessOrderCancellationRefund(order);
+      bodyParameters = [
+        customerName,
+        orderNumber,
+        reason,
+        sanitizeTemplateParam(refund.whatsappSummary, refund.shortLabel, 180)
+      ];
+      break;
+    }
+    case "ORDER_SHIPPED":
+    case "ORDER_OUT_FOR_DELIVERY": {
+      bodyParameters = [
+        customerName,
+        orderNumber,
+        courierPartner,
+        trackingNumber,
+        safeTrackUrl
+      ];
+      break;
+    }
+    case "ORDER_DELIVERED": {
+      bodyParameters = [customerName, orderNumber, totalFormatted];
+      break;
+    }
+  }
+  if (!templateName) {
+    return {
+      configured: false,
+      envVarName: spec.nameEnvVar,
+      langEnvVarName: spec.langEnvVar,
+      bodyParameters,
+      reason: `WhatsApp order template for ${eventType} is not configured (${spec.nameEnvVar} is empty).`
+    };
+  }
+  return {
+    configured: true,
+    envVarName: spec.nameEnvVar,
+    langEnvVarName: spec.langEnvVar,
+    templateName,
+    templateLang,
+    bodyParameters
+  };
+}
+var ORDER_WHATSAPP_TEMPLATE_SPECS;
+var init_orderWhatsAppTemplates = __esm({
+  "server/services/notifications/orderWhatsAppTemplates.ts"() {
+    ORDER_WHATSAPP_TEMPLATE_SPECS = {
+      ORDER_CONFIRMED: {
+        eventType: "ORDER_CONFIRMED",
+        nameEnvVar: "WHATSAPP_ORDER_CONFIRM_TEMPLATE_NAME",
+        langEnvVar: "WHATSAPP_ORDER_CONFIRM_TEMPLATE_LANG",
+        metaCategory: "UTILITY",
+        variableDescriptions: [
+          "{{1}} Customer first/full name",
+          "{{2}} Order number (e.g. TORI-20261122-8K42)",
+          "{{3}} Order total formatted in INR (e.g. \u20B91,299)",
+          "{{4}} Payment summary (e.g. Cash on Delivery or Paid via UPI)"
+        ]
+      },
+      ORDER_CANCELLED: {
+        eventType: "ORDER_CANCELLED",
+        nameEnvVar: "WHATSAPP_ORDER_CANCEL_TEMPLATE_NAME",
+        langEnvVar: "WHATSAPP_ORDER_CANCEL_TEMPLATE_LANG",
+        metaCategory: "UTILITY",
+        variableDescriptions: [
+          "{{1}} Customer first/full name",
+          "{{2}} Order number",
+          "{{3}} Cancellation reason",
+          "{{4}} Accurate refund status summary (never claims completed unless confirmed)"
+        ]
+      },
+      ORDER_SHIPPED: {
+        eventType: "ORDER_SHIPPED",
+        nameEnvVar: "WHATSAPP_ORDER_SHIPPED_TEMPLATE_NAME",
+        langEnvVar: "WHATSAPP_ORDER_SHIPPED_TEMPLATE_LANG",
+        metaCategory: "UTILITY",
+        variableDescriptions: [
+          "{{1}} Customer first/full name",
+          "{{2}} Order number",
+          "{{3}} Courier partner name",
+          "{{4}} AWB / tracking number",
+          "{{5}} Tracking URL (or storefront tracking link)"
+        ]
+      },
+      ORDER_OUT_FOR_DELIVERY: {
+        eventType: "ORDER_OUT_FOR_DELIVERY",
+        nameEnvVar: "WHATSAPP_ORDER_OUT_FOR_DELIVERY_TEMPLATE_NAME",
+        langEnvVar: "WHATSAPP_ORDER_OUT_FOR_DELIVERY_TEMPLATE_LANG",
+        metaCategory: "UTILITY",
+        variableDescriptions: [
+          "{{1}} Customer first/full name",
+          "{{2}} Order number",
+          "{{3}} Courier partner name",
+          "{{4}} AWB / tracking number",
+          "{{5}} Tracking URL (or storefront tracking link)"
+        ]
+      },
+      ORDER_DELIVERED: {
+        eventType: "ORDER_DELIVERED",
+        nameEnvVar: "WHATSAPP_ORDER_DELIVERED_TEMPLATE_NAME",
+        langEnvVar: "WHATSAPP_ORDER_DELIVERED_TEMPLATE_LANG",
+        metaCategory: "UTILITY",
+        variableDescriptions: [
+          "{{1}} Customer first/full name",
+          "{{2}} Order number",
+          "{{3}} Order total formatted in INR"
+        ]
+      }
+    };
+  }
+});
+
+// server/services/notifications/backInStockTemplates.ts
+function normalizeBackInStockPhoneToE164(phone) {
+  return normalizeOrderPhoneToE164(phone);
+}
+function escapeHtml(input) {
+  return String(input ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function resolveSiteBaseUrl() {
+  const raw = String(process.env.SITE_URL || process.env.APP_URL || "https://thetoriwearstore.in").trim();
+  const safe = sanitizeTrackingUrl(raw);
+  return (safe || "https://thetoriwearstore.in").replace(/\/+$/, "");
+}
+function buildBackInStockProductUrl(payload) {
+  const base = resolveSiteBaseUrl();
+  const slugOrId = encodeURIComponent(String(payload.productSlug || payload.productId || "").trim());
+  const params = new URLSearchParams();
+  if (payload.size) params.set("size", String(payload.size).trim());
+  if (payload.color) params.set("color", String(payload.color).trim());
+  const qs = params.toString();
+  const candidate = `${base}/product/${slugOrId}${qs ? `?${qs}` : ""}`;
+  return sanitizeTrackingUrl(candidate) || `${base}/`;
+}
+function buildBackInStockRelativeActionUrl(payload) {
+  const slugOrId = encodeURIComponent(String(payload.productSlug || payload.productId || "").trim());
+  const params = new URLSearchParams();
+  if (payload.size) params.set("size", String(payload.size).trim());
+  if (payload.color) params.set("color", String(payload.color).trim());
+  const qs = params.toString();
+  return `/product/${slugOrId}${qs ? `?${qs}` : ""}`;
+}
+function sanitizeTemplateParam2(value, fallback) {
+  const clean = String(value ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+  return clean ? clean.slice(0, 120) : fallback;
+}
+function resolveBackInStockWhatsAppTemplate(payload) {
+  const envVarName = "WHATSAPP_BACK_IN_STOCK_TEMPLATE_NAME";
+  const templateName = String(process.env.WHATSAPP_BACK_IN_STOCK_TEMPLATE_NAME || "").trim() || null;
+  const templateLang = String(process.env.WHATSAPP_BACK_IN_STOCK_TEMPLATE_LANG || process.env.WHATSAPP_TEMPLATE_LANG || "en").trim() || "en";
+  const customerName = sanitizeTemplateParam2(payload.customerName, "Toriwear Member");
+  const productName = sanitizeTemplateParam2(payload.productName, "Toriwear Drop");
+  const variantLabel = sanitizeTemplateParam2(
+    `Size ${payload.size}${payload.color ? ` \xB7 ${payload.color}` : ""}`,
+    `Size ${payload.size}`
+  );
+  const productUrl = sanitizeTemplateParam2(buildBackInStockProductUrl(payload), resolveSiteBaseUrl());
+  if (!templateName) {
+    return {
+      configured: false,
+      templateName: null,
+      templateLang,
+      envVarName,
+      bodyParameters: [customerName, productName, variantLabel, productUrl],
+      missingReason: `Meta WhatsApp template not configured. Set ${envVarName} to your Meta-approved back-in-stock template name.`
+    };
+  }
+  return {
+    configured: true,
+    templateName,
+    templateLang,
+    envVarName,
+    bodyParameters: [customerName, productName, variantLabel, productUrl]
+  };
+}
+function getBackInStockWhatsAppTemplateHealth() {
+  const token = String(process.env.WHATSAPP_ACCESS_TOKEN || "").trim();
+  const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || "").trim();
+  const templateName = String(process.env.WHATSAPP_BACK_IN_STOCK_TEMPLATE_NAME || "").trim() || null;
+  const templateLang = String(process.env.WHATSAPP_BACK_IN_STOCK_TEMPLATE_LANG || process.env.WHATSAPP_TEMPLATE_LANG || "en").trim() || "en";
+  return {
+    whatsappCredentialsConfigured: Boolean(token && phoneNumberId),
+    templateConfigured: Boolean(templateName),
+    templateName,
+    templateLang,
+    envVarName: "WHATSAPP_BACK_IN_STOCK_TEMPLATE_NAME"
+  };
+}
+function buildBackInStockWebsiteNotification(payload) {
+  const productName = String(payload.productName || "Toriwear Drop").trim();
+  const size = String(payload.size || "").trim();
+  const color = String(payload.color || "").trim();
+  const variantDesc = color ? `Size ${size} \xB7 ${color}` : `Size ${size}`;
+  return {
+    title: `Back in Stock: ${productName}`,
+    message: `Your waitlisted ${productName} (${variantDesc}) is back in stock now. Grab yours before it sells out again.`,
+    actionUrl: buildBackInStockRelativeActionUrl(payload)
+  };
+}
+function buildBackInStockEmail(payload) {
+  const safeName = escapeHtml(payload.customerName || "Toriwear Member");
+  const safeProduct = escapeHtml(payload.productName || "Toriwear Piece");
+  const safeSize = escapeHtml(payload.size);
+  const safeColor = escapeHtml(payload.color || "Original");
+  const safeSku = payload.sku ? escapeHtml(payload.sku) : "";
+  const productUrl = buildBackInStockProductUrl(payload);
+  const safeUrl = escapeHtml(productUrl);
+  const safeImageUrl = sanitizeTrackingUrl(payload.productImage || void 0);
+  const subject = `Back in Stock: ${String(payload.productName || "Toriwear Drop").replace(/[\r\n]/g, " ").trim()} (Size ${String(payload.size).replace(/[\r\n]/g, " ").trim()} \xB7 ${String(payload.color || "Original").replace(/[\r\n]/g, " ").trim()})`;
+  const imageBlock = safeImageUrl ? `<div style="margin:0 0 20px;text-align:center;">
+         <img src="${escapeHtml(safeImageUrl)}" alt="${safeProduct}" style="max-width:220px;width:100%;height:auto;border-radius:10px;border:1px solid #262626;display:inline-block;" />
+       </div>` : "";
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#070709;color:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#070709;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#111116;border:1px solid #24242c;border-radius:14px;overflow:hidden;">
+          <tr>
+            <td style="padding:24px 28px;border-bottom:1px solid #24242c;background-color:#0c0c10;">
+              <div style="font-size:20px;font-weight:900;letter-spacing:0.14em;color:#ffffff;">TORIWEAR</div>
+              <div style="font-size:11px;letter-spacing:0.18em;color:#ff2028;margin-top:4px;font-weight:700;text-transform:uppercase;">BACK IN STOCK ALERT</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <p style="margin:0 0 14px;font-size:15px;color:#e5e5e5;">Hi ${safeName},</p>
+              <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#b8b8c2;">
+                Good news \u2014 the exact Tori-Wear piece you asked to be notified about is back in stock.
+              </p>
+              ${imageBlock}
+              <div style="background-color:#181820;border:1px solid #2b2b36;border-radius:10px;padding:16px 18px;margin-bottom:22px;">
+                <div style="font-size:16px;font-weight:700;color:#ffffff;margin-bottom:8px;">${safeProduct}</div>
+                <div style="font-size:13px;color:#d4d4dc;line-height:1.6;">
+                  <strong>Size:</strong> ${safeSize}<br />
+                  <strong>Color:</strong> ${safeColor}${safeSku ? `<br /><strong>SKU:</strong> ${safeSku}` : ""}
+                </div>
+              </div>
+              <div style="text-align:center;margin:24px 0 8px;">
+                <a href="${safeUrl}" style="display:inline-block;background-color:#e11b23;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;padding:14px 28px;border-radius:8px;">
+                  Shop Your Size Now
+                </a>
+              </div>
+              <p style="margin:20px 0 0;font-size:12px;line-height:1.5;color:#8e8e9c;">
+                Limited restock quantities are available on a first-come, first-served basis.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 28px;border-top:1px solid #24242c;background-color:#0c0c10;font-size:11px;color:#7a7a88;">
+              You received this one-time backup email because you requested a restock alert on TORIWEAR for ${safeProduct} (${safeSize} / ${safeColor}).
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+  const text = [
+    `TORIWEAR \u2014 BACK IN STOCK ALERT`,
+    ``,
+    `Hi ${payload.customerName || "Toriwear Member"},`,
+    ``,
+    `Good news \u2014 your waitlisted Tori-Wear piece is back in stock:`,
+    `Product: ${payload.productName}`,
+    `Size: ${payload.size}`,
+    `Color: ${payload.color || "Original"}`,
+    payload.sku ? `SKU: ${payload.sku}` : null,
+    ``,
+    `Shop now: ${productUrl}`,
+    ``,
+    `You received this one-time backup email because you requested a restock alert for this exact variant on TORIWEAR.`
+  ].filter((line) => line !== null).join("\n");
+  return { subject, html, text };
+}
+var init_backInStockTemplates = __esm({
+  "server/services/notifications/backInStockTemplates.ts"() {
+    init_orderWhatsAppTemplates();
+  }
+});
+
+// server/services/notifications/backInStockService.ts
+var backInStockService_exports = {};
+__export(backInStockService_exports, {
+  BackInStockValidationError: () => BackInStockValidationError,
+  cancelCustomerBackInStockSubscription: () => cancelCustomerBackInStockSubscription,
+  getAdminBackInStockOverview: () => getAdminBackInStockOverview,
+  handleVariantBackInStock: () => handleVariantBackInStock,
+  maskEmail: () => maskEmail,
+  maskPhone: () => maskPhone,
+  retryFailedBackInStockSubscription: () => retryFailedBackInStockSubscription,
+  subscribeToBackInStock: () => subscribeToBackInStock,
+  triggerVariantBackInStockSafe: () => triggerVariantBackInStockSafe,
+  waitForPendingBackInStockNotifications: () => waitForPendingBackInStockNotifications
+});
+import crypto11 from "crypto";
+async function withSubscriptionLock(key, fn) {
+  while (subscriptionLocks.has(key)) {
+    await subscriptionLocks.get(key);
+  }
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  subscriptionLocks.set(key, gate);
+  try {
+    return await fn();
+  } finally {
+    subscriptionLocks.delete(key);
+    release();
+  }
+}
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || "").trim());
+}
+function maskEmail(email) {
+  if (!email) return null;
+  const clean = String(email).trim().toLowerCase();
+  const [local, domain] = clean.split("@");
+  if (!local || !domain) return "***";
+  const visible = local.length <= 2 ? local[0] : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+function maskPhone(phone) {
+  if (!phone) return null;
+  const digits = String(phone).replace(/[^\d]/g, "");
+  if (digits.length < 4) return "***";
+  return `+${digits.slice(0, 2)}****${digits.slice(-4)}`;
+}
+function isTerminalSuccessStatus(status) {
+  return status === "SENT" || status === "DELIVERED" || status === "READ";
+}
+async function resolveExactVariant(input) {
+  const product = await productRepository.findById(String(input.productId || "").trim());
+  if (!product) {
+    throw new BackInStockValidationError("Selected product was not found.", 404, "PRODUCT_NOT_FOUND");
+  }
+  const variants = Array.isArray(product.variants) ? product.variants : [];
+  const requestedVariantId = String(input.variantId || "").trim();
+  const requestedSize = String(input.size || "").trim().toUpperCase();
+  const requestedColor = String(input.color || "").trim().toLowerCase();
+  let matchedVariant = null;
+  if (requestedVariantId) {
+    matchedVariant = variants.find((v) => String(v.id) === requestedVariantId) || null;
+  }
+  if (!matchedVariant && requestedSize) {
+    if (requestedColor) {
+      matchedVariant = variants.find(
+        (v) => String(v.size || "").trim().toUpperCase() === requestedSize && String(v.colorName || v.color || "").trim().toLowerCase() === requestedColor
+      ) || null;
+    }
+    if (!matchedVariant) {
+      matchedVariant = variants.find((v) => String(v.size || "").trim().toUpperCase() === requestedSize) || null;
+    }
+  }
+  if (!matchedVariant) {
+    throw new BackInStockValidationError(
+      `Exact variant (${input.size}${input.color ? ` / ${input.color}` : ""}) was not found for this product.`,
+      404,
+      "VARIANT_NOT_FOUND"
+    );
+  }
+  const invRecord = await inventoryRepository.getByVariantId(matchedVariant.id).catch(() => null);
+  const availableStock = invRecord ? Number(invRecord.quantityAvailable ?? Math.max(0, Number(invRecord.quantityOnHand || 0) - Number(invRecord.quantityReserved || 0))) : Number(matchedVariant.stock ?? 0);
+  return {
+    product,
+    variant: matchedVariant,
+    availableStock
+  };
+}
+async function subscribeToBackInStock(input) {
+  const { product, variant, availableStock } = await resolveExactVariant({
+    productId: input.productId,
+    variantId: input.variantId,
+    size: input.size,
+    color: input.color
+  });
+  if (availableStock > 0) {
+    throw new BackInStockValidationError(
+      `${product.name} (Size ${variant.size} \xB7 ${variant.colorName || variant.color || "Original"}) is currently in stock and ready to order!`,
+      409,
+      "VARIANT_ALREADY_IN_STOCK"
+    );
+  }
+  const normalizedPhone = input.phone ? normalizeBackInStockPhoneToE164(input.phone) : null;
+  if (input.phone && !normalizedPhone) {
+    throw new BackInStockValidationError(
+      "Please enter a valid 10-digit mobile number (or include country code) for WhatsApp alerts.",
+      400,
+      "INVALID_PHONE"
+    );
+  }
+  const cleanEmail = input.email ? String(input.email).trim().toLowerCase() : null;
+  if (cleanEmail && !isValidEmail(cleanEmail)) {
+    throw new BackInStockValidationError("Please enter a valid backup email address.", 400, "INVALID_EMAIL");
+  }
+  const whatsappConsent = input.whatsappConsent === true;
+  if (whatsappConsent && !normalizedPhone) {
+    throw new BackInStockValidationError(
+      "A valid mobile number is required to enable WhatsApp back-in-stock alerts.",
+      400,
+      "WHATSAPP_PHONE_REQUIRED"
+    );
+  }
+  const hasCustomerAccount = Boolean(input.customerId);
+  const websiteEnabled = input.websiteEnabled !== void 0 ? Boolean(input.websiteEnabled) : hasCustomerAccount;
+  const browserPushEnabled = Boolean(websiteEnabled && input.browserPushEnabled);
+  const emailBackupEnabled = input.emailBackupEnabled !== void 0 ? Boolean(input.emailBackupEnabled && cleanEmail) : Boolean(cleanEmail && !whatsappConsent && !websiteEnabled);
+  if (input.emailBackupEnabled && !cleanEmail) {
+    throw new BackInStockValidationError(
+      "Please provide a valid email address if you enable backup email notifications.",
+      400,
+      "EMAIL_REQUIRED_FOR_BACKUP"
+    );
+  }
+  const hasAnyActiveChannel = Boolean(
+    whatsappConsent && normalizedPhone || websiteEnabled && (hasCustomerAccount || normalizedPhone || cleanEmail) || emailBackupEnabled && cleanEmail
+  );
+  if (!hasAnyActiveChannel) {
+    throw new BackInStockValidationError(
+      "Please grant WhatsApp consent with your mobile number, sign in for website notifications, or provide a backup email.",
+      400,
+      "NO_NOTIFICATION_CHANNEL"
+    );
+  }
+  const variantColor = String(variant.colorName || variant.color || input.color || "Original").trim();
+  const primaryImage = Array.isArray(product.images) && product.images.length > 0 ? typeof product.images[0] === "string" ? product.images[0] : product.images[0]?.url || null : null;
+  const existing = await backInStockRepository.findActiveDuplicate({
+    variantId: variant.id,
+    customerId: input.customerId || null,
+    phoneE164: normalizedPhone,
+    email: cleanEmail
+  });
+  if (existing) {
+    const mergedWhatsappConsent = whatsappConsent || existing.whatsappConsent;
+    const mergedPhone = normalizedPhone || existing.phoneE164;
+    const mergedEmail = cleanEmail || existing.email;
+    const mergedWebsiteEnabled = websiteEnabled || existing.websiteEnabled;
+    const mergedBrowserPush = browserPushEnabled || existing.browserPushEnabled;
+    const mergedEmailBackup = emailBackupEnabled || existing.emailBackupEnabled;
+    const updated = await backInStockRepository.updateSubscription(existing.id, {
+      customerId: input.customerId || existing.customerId,
+      customerName: input.customerName || existing.customerName,
+      phoneE164: mergedPhone,
+      email: mergedEmail,
+      whatsappConsent: Boolean(mergedWhatsappConsent && mergedPhone),
+      whatsappConsentAt: whatsappConsent && !existing.whatsappConsentAt ? /* @__PURE__ */ new Date() : existing.whatsappConsentAt,
+      websiteEnabled: mergedWebsiteEnabled,
+      browserPushEnabled: mergedBrowserPush,
+      emailBackupEnabled: Boolean(mergedEmailBackup && mergedEmail),
+      whatsappStatus: mergedWhatsappConsent && mergedPhone ? "PENDING" : "SKIPPED",
+      websiteStatus: mergedWebsiteEnabled ? "PENDING" : "SKIPPED",
+      browserPushStatus: mergedBrowserPush ? "PENDING" : "SKIPPED",
+      emailStatus: mergedEmailBackup && mergedEmail ? "PENDING" : "SKIPPED"
+    });
+    return {
+      subscription: updated || existing,
+      alreadySubscribed: true
+    };
+  }
+  const created = await backInStockRepository.createSubscription({
+    productId: product.id,
+    productName: product.name,
+    productSlug: product.slug || product.id,
+    productImage: primaryImage,
+    variantId: variant.id,
+    sku: variant.sku || null,
+    size: String(variant.size),
+    color: variantColor,
+    customerId: input.customerId || null,
+    customerName: input.customerName || null,
+    phoneE164: normalizedPhone,
+    email: cleanEmail,
+    whatsappConsent,
+    whatsappConsentAt: whatsappConsent ? /* @__PURE__ */ new Date() : null,
+    websiteEnabled,
+    browserPushEnabled,
+    emailBackupEnabled: Boolean(emailBackupEnabled && cleanEmail),
+    status: "ACTIVE",
+    whatsappStatus: whatsappConsent && normalizedPhone ? "PENDING" : "SKIPPED",
+    websiteStatus: websiteEnabled ? "PENDING" : "SKIPPED",
+    browserPushStatus: browserPushEnabled ? "PENDING" : "SKIPPED",
+    emailStatus: emailBackupEnabled && cleanEmail ? "PENDING" : "SKIPPED",
+    lastRestockBatchId: null,
+    lastFailureSummary: null,
+    notifiedAt: null
+  });
+  return {
+    subscription: created,
+    alreadySubscribed: false
+  };
+}
+async function dispatchSubscriptionChannels(subscription, options) {
+  return withSubscriptionLock(`bis-sub:${subscription.id}`, async () => {
+    const fresh = await backInStockRepository.findSubscriptionById(subscription.id) || subscription;
+    const batchId = fresh.lastRestockBatchId || options.batchId;
+    if (!fresh.lastRestockBatchId) {
+      await backInStockRepository.updateSubscription(fresh.id, { lastRestockBatchId: batchId });
+    }
+    const payload = {
+      subscriptionId: fresh.id,
+      customerName: fresh.customerName,
+      productId: fresh.productId,
+      productName: fresh.productName,
+      productSlug: fresh.productSlug,
+      productImage: fresh.productImage,
+      variantId: fresh.variantId,
+      sku: fresh.sku,
+      size: fresh.size,
+      color: fresh.color,
+      availableQuantity: options.availableQuantity
+    };
+    const executionOrder = [];
+    const failureNotes = [];
+    let nextWhatsappStatus = fresh.whatsappStatus;
+    let whatsappResult = {
+      channel: "WHATSAPP",
+      priority: 1,
+      attempted: false,
+      succeeded: isTerminalSuccessStatus(fresh.whatsappStatus),
+      status: fresh.whatsappStatus
+    };
+    const shouldAttemptWhatsApp = options.onlyFailed ? fresh.whatsappStatus === "FAILED" && fresh.whatsappConsent && Boolean(fresh.phoneE164) : !isTerminalSuccessStatus(fresh.whatsappStatus);
+    if (shouldAttemptWhatsApp) {
+      if (!fresh.whatsappConsent || !fresh.phoneE164) {
+        nextWhatsappStatus = "SKIPPED";
+        whatsappResult = {
+          channel: "WHATSAPP",
+          priority: 1,
+          attempted: false,
+          succeeded: false,
+          status: "SKIPPED",
+          reason: !fresh.phoneE164 ? "No WhatsApp mobile number provided." : "Explicit WhatsApp consent not granted or revoked via STOP."
+        };
+      } else {
+        executionOrder.push("WHATSAPP");
+        const waIdemKey = `bis:${fresh.id}:${batchId}:WHATSAPP`;
+        const existingDel = await backInStockRepository.findDeliveryByIdempotencyKey(waIdemKey);
+        if (existingDel && isTerminalSuccessStatus(existingDel.status)) {
+          nextWhatsappStatus = existingDel.status;
+          whatsappResult = {
+            channel: "WHATSAPP",
+            priority: 1,
+            attempted: false,
+            succeeded: true,
+            skippedDuplicate: true,
+            status: existingDel.status,
+            providerMessageId: existingDel.providerMessageId
+          };
+        } else {
+          const tpl = resolveBackInStockWhatsAppTemplate(payload);
+          const recipientMask = maskPhone(fresh.phoneE164) || "***";
+          let delivery = existingDel;
+          if (!delivery) {
+            delivery = await backInStockRepository.createDelivery({
+              subscriptionId: fresh.id,
+              eventType: "BACK_IN_STOCK",
+              channel: "WHATSAPP",
+              recipientMask,
+              providerName: "meta_whatsapp_cloud",
+              providerMessageId: null,
+              idempotencyKey: waIdemKey,
+              status: "SENDING",
+              attemptCount: 1,
+              lastAttemptAt: /* @__PURE__ */ new Date(),
+              sentAt: null,
+              deliveredAt: null,
+              readAt: null,
+              failureReason: null,
+              providerResponseJson: null,
+              metadataJson: JSON.stringify({
+                productId: fresh.productId,
+                variantId: fresh.variantId,
+                size: fresh.size,
+                color: fresh.color,
+                batchId
+              })
+            });
+          } else {
+            delivery = await backInStockRepository.updateDelivery(delivery.id, {
+              status: "SENDING",
+              attemptCount: delivery.attemptCount + 1,
+              lastAttemptAt: /* @__PURE__ */ new Date(),
+              failureReason: null
+            }) || delivery;
+          }
+          if (!tpl.configured || !tpl.templateName) {
+            const reason = tpl.missingReason || "WhatsApp back-in-stock template is not configured.";
+            await backInStockRepository.updateDelivery(delivery.id, {
+              status: "FAILED",
+              failureReason: reason
+            });
+            nextWhatsappStatus = "FAILED";
+            failureNotes.push(`WhatsApp: ${reason}`);
+            whatsappResult = {
+              channel: "WHATSAPP",
+              priority: 1,
+              attempted: true,
+              succeeded: false,
+              status: "FAILED",
+              reason
+            };
+          } else {
+            const waResp = await sendWhatsAppTemplateMessage({
+              toE164: fresh.phoneE164,
+              templateName: tpl.templateName,
+              templateLang: tpl.templateLang,
+              bodyParameters: tpl.bodyParameters,
+              allowDefaultTemplateFallback: false
+            });
+            if (waResp.success && waResp.providerMessageId) {
+              await backInStockRepository.updateDelivery(delivery.id, {
+                status: "SENT",
+                providerMessageId: waResp.providerMessageId,
+                sentAt: /* @__PURE__ */ new Date(),
+                failureReason: null,
+                providerResponseJson: waResp.rawResponse ? JSON.stringify(waResp.rawResponse) : null
+              });
+              nextWhatsappStatus = "SENT";
+              whatsappResult = {
+                channel: "WHATSAPP",
+                priority: 1,
+                attempted: true,
+                succeeded: true,
+                status: "SENT",
+                providerMessageId: waResp.providerMessageId
+              };
+            } else {
+              const reason = waResp.error || "WhatsApp delivery failed.";
+              await backInStockRepository.updateDelivery(delivery.id, {
+                status: "FAILED",
+                failureReason: reason,
+                providerResponseJson: waResp.rawResponse ? JSON.stringify(waResp.rawResponse) : null
+              });
+              nextWhatsappStatus = "FAILED";
+              failureNotes.push(`WhatsApp: ${reason}`);
+              whatsappResult = {
+                channel: "WHATSAPP",
+                priority: 1,
+                attempted: true,
+                succeeded: false,
+                status: "FAILED",
+                reason
+              };
+            }
+          }
+        }
+      }
+    }
+    let nextWebsiteStatus = fresh.websiteStatus;
+    let nextBrowserPushStatus = fresh.browserPushStatus;
+    let websiteResult = {
+      channel: "WEBSITE",
+      priority: 2,
+      attempted: false,
+      succeeded: isTerminalSuccessStatus(fresh.websiteStatus),
+      status: fresh.websiteStatus
+    };
+    let browserPushResult = {
+      channel: "BROWSER_PUSH",
+      priority: 2,
+      attempted: false,
+      succeeded: fresh.browserPushStatus === "DELIVERED",
+      status: fresh.browserPushStatus
+    };
+    const shouldAttemptWebsite = options.onlyFailed ? fresh.websiteStatus === "FAILED" && fresh.websiteEnabled : !isTerminalSuccessStatus(fresh.websiteStatus);
+    if (shouldAttemptWebsite) {
+      if (!fresh.websiteEnabled || !fresh.customerId && !fresh.email && !fresh.phoneE164) {
+        nextWebsiteStatus = "SKIPPED";
+        nextBrowserPushStatus = "SKIPPED";
+        websiteResult = {
+          channel: "WEBSITE",
+          priority: 2,
+          attempted: false,
+          succeeded: false,
+          status: "SKIPPED",
+          reason: "Website inbox notifications not enabled for this subscription."
+        };
+        browserPushResult = {
+          channel: "BROWSER_PUSH",
+          priority: 2,
+          attempted: false,
+          succeeded: false,
+          status: "SKIPPED",
+          reason: "Website inbox disabled."
+        };
+      } else {
+        executionOrder.push("WEBSITE");
+        const webContent = buildBackInStockWebsiteNotification(payload);
+        const webIdemKey = `bis:${fresh.id}:${batchId}:WEBSITE`;
+        const desiredBrowserStatus = fresh.browserPushEnabled ? "PENDING" : "SKIPPED";
+        try {
+          const { record, created } = await backInStockRepository.createCustomerNotificationUnique({
+            customerId: fresh.customerId,
+            customerEmail: fresh.email,
+            customerPhone: fresh.phoneE164,
+            subscriptionId: fresh.id,
+            type: "BACK_IN_STOCK",
+            title: webContent.title,
+            message: webContent.message,
+            productId: fresh.productId,
+            productSlug: fresh.productSlug,
+            productName: fresh.productName,
+            productImage: fresh.productImage,
+            variantId: fresh.variantId,
+            size: fresh.size,
+            color: fresh.color,
+            actionUrl: webContent.actionUrl,
+            isRead: false,
+            readAt: null,
+            browserPushStatus: desiredBrowserStatus,
+            browserPushedAt: null,
+            idempotencyKey: webIdemKey
+          });
+          nextWebsiteStatus = record.isRead ? "READ" : "DELIVERED";
+          nextBrowserPushStatus = record.browserPushStatus;
+          websiteResult = {
+            channel: "WEBSITE",
+            priority: 2,
+            attempted: created,
+            succeeded: true,
+            skippedDuplicate: !created,
+            status: nextWebsiteStatus,
+            notificationId: record.id
+          };
+          browserPushResult = {
+            channel: "BROWSER_PUSH",
+            priority: 2,
+            attempted: false,
+            succeeded: nextBrowserPushStatus === "DELIVERED",
+            status: nextBrowserPushStatus,
+            notificationId: record.id,
+            reason: nextBrowserPushStatus === "PENDING" ? "Queued for browser notification when customer session is active with permission." : "Browser notification not enabled by customer."
+          };
+        } catch (err) {
+          const reason = err?.message || "Failed to persist website notification.";
+          nextWebsiteStatus = "FAILED";
+          failureNotes.push(`Website: ${reason}`);
+          websiteResult = {
+            channel: "WEBSITE",
+            priority: 2,
+            attempted: true,
+            succeeded: false,
+            status: "FAILED",
+            reason
+          };
+        }
+      }
+    }
+    let nextEmailStatus = fresh.emailStatus;
+    let emailResult = {
+      channel: "EMAIL",
+      priority: 3,
+      attempted: false,
+      succeeded: isTerminalSuccessStatus(fresh.emailStatus),
+      status: fresh.emailStatus
+    };
+    const shouldAttemptEmail = options.onlyFailed ? fresh.emailStatus === "FAILED" && fresh.emailBackupEnabled && isValidEmail(fresh.email) : !isTerminalSuccessStatus(fresh.emailStatus);
+    if (shouldAttemptEmail) {
+      if (!fresh.emailBackupEnabled || !isValidEmail(fresh.email)) {
+        nextEmailStatus = "SKIPPED";
+        emailResult = {
+          channel: "EMAIL",
+          priority: 3,
+          attempted: false,
+          succeeded: false,
+          status: "SKIPPED",
+          reason: !fresh.emailBackupEnabled ? "Backup email channel not enabled." : "No valid backup email address provided."
+        };
+      } else {
+        executionOrder.push("EMAIL");
+        const emailIdemKey = `bis:${fresh.id}:${batchId}:EMAIL`;
+        const existingDel = await backInStockRepository.findDeliveryByIdempotencyKey(emailIdemKey);
+        if (existingDel && isTerminalSuccessStatus(existingDel.status)) {
+          nextEmailStatus = existingDel.status === "READ" ? "DELIVERED" : existingDel.status;
+          emailResult = {
+            channel: "EMAIL",
+            priority: 3,
+            attempted: false,
+            succeeded: true,
+            skippedDuplicate: true,
+            status: nextEmailStatus,
+            providerMessageId: existingDel.providerMessageId
+          };
+        } else {
+          const recipientMask = maskEmail(fresh.email) || "***";
+          let delivery = existingDel;
+          if (!delivery) {
+            delivery = await backInStockRepository.createDelivery({
+              subscriptionId: fresh.id,
+              eventType: "BACK_IN_STOCK",
+              channel: "EMAIL",
+              recipientMask,
+              providerName: "resend",
+              providerMessageId: null,
+              idempotencyKey: emailIdemKey,
+              status: "SENDING",
+              attemptCount: 1,
+              lastAttemptAt: /* @__PURE__ */ new Date(),
+              sentAt: null,
+              deliveredAt: null,
+              readAt: null,
+              failureReason: null,
+              providerResponseJson: null,
+              metadataJson: JSON.stringify({
+                productId: fresh.productId,
+                variantId: fresh.variantId,
+                size: fresh.size,
+                color: fresh.color,
+                batchId
+              })
+            });
+          } else {
+            delivery = await backInStockRepository.updateDelivery(delivery.id, {
+              status: "SENDING",
+              attemptCount: delivery.attemptCount + 1,
+              lastAttemptAt: /* @__PURE__ */ new Date(),
+              failureReason: null
+            }) || delivery;
+          }
+          const emailContent = buildBackInStockEmail(payload);
+          const emailResp = await sendResendEmail({
+            to: fresh.email,
+            subject: emailContent.subject,
+            html: emailContent.html,
+            text: emailContent.text,
+            idempotencyKey: emailIdemKey,
+            tags: [
+              { name: "event", value: "back_in_stock" },
+              { name: "variant_id", value: fresh.variantId }
+            ]
+          });
+          if (emailResp.success && emailResp.providerMessageId) {
+            await backInStockRepository.updateDelivery(delivery.id, {
+              status: "SENT",
+              providerMessageId: emailResp.providerMessageId,
+              sentAt: /* @__PURE__ */ new Date(),
+              failureReason: null,
+              providerResponseJson: emailResp.rawResponse ? JSON.stringify(emailResp.rawResponse) : null
+            });
+            nextEmailStatus = "SENT";
+            emailResult = {
+              channel: "EMAIL",
+              priority: 3,
+              attempted: true,
+              succeeded: true,
+              status: "SENT",
+              providerMessageId: emailResp.providerMessageId
+            };
+          } else {
+            const reason = emailResp.error || "Backup email delivery failed.";
+            await backInStockRepository.updateDelivery(delivery.id, {
+              status: "FAILED",
+              failureReason: reason,
+              providerResponseJson: emailResp.rawResponse ? JSON.stringify(emailResp.rawResponse) : null
+            });
+            nextEmailStatus = "FAILED";
+            failureNotes.push(`Email: ${reason}`);
+            emailResult = {
+              channel: "EMAIL",
+              priority: 3,
+              attempted: true,
+              succeeded: false,
+              status: "FAILED",
+              reason
+            };
+          }
+        }
+      }
+    }
+    const anyFailed = nextWhatsappStatus === "FAILED" || nextWebsiteStatus === "FAILED" || nextEmailStatus === "FAILED";
+    const finalStatus = anyFailed ? "PARTIAL_FAILURE" : "NOTIFIED";
+    await backInStockRepository.updateSubscription(fresh.id, {
+      status: finalStatus,
+      whatsappStatus: nextWhatsappStatus,
+      websiteStatus: nextWebsiteStatus,
+      browserPushStatus: nextBrowserPushStatus,
+      emailStatus: nextEmailStatus,
+      lastRestockBatchId: batchId,
+      lastFailureSummary: failureNotes.length > 0 ? failureNotes.join(" | ") : null,
+      notifiedAt: fresh.notifiedAt || /* @__PURE__ */ new Date()
+    });
+    return {
+      subscriptionId: fresh.id,
+      variantId: fresh.variantId,
+      productId: fresh.productId,
+      size: fresh.size,
+      color: fresh.color,
+      batchId,
+      executionOrder,
+      whatsapp: whatsappResult,
+      website: websiteResult,
+      browserPush: browserPushResult,
+      email: emailResult,
+      finalStatus
+    };
+  });
+}
+async function handleVariantBackInStock(variantId, previousAvailable, newAvailable) {
+  if (!(previousAvailable <= 0 && newAvailable > 0)) {
+    return [];
+  }
+  const cleanVariantId = String(variantId || "").trim();
+  if (!cleanVariantId) return [];
+  const activeSubscribers = await backInStockRepository.findActiveByVariantId(cleanVariantId);
+  if (activeSubscribers.length === 0) return [];
+  const batchId = `rstk_${Date.now()}_${crypto11.randomBytes(4).toString("hex")}`;
+  const results = [];
+  for (const sub of activeSubscribers) {
+    try {
+      const summary = await dispatchSubscriptionChannels(sub, {
+        batchId,
+        onlyFailed: false,
+        availableQuantity: newAvailable
+      });
+      results.push(summary);
+    } catch (err) {
+      console.error(`[BACK-IN-STOCK] Dispatch error for subscription ${sub.id}:`, err?.message || err);
+    }
+  }
+  return results;
+}
+function triggerVariantBackInStockSafe(variantId, previousAvailable, newAvailable) {
+  if (!(previousAvailable <= 0 && newAvailable > 0)) return;
+  const job = handleVariantBackInStock(variantId, previousAvailable, newAvailable).catch((err) => {
+    console.error(`[BACK-IN-STOCK] Background restock trigger failed for ${variantId}:`, err?.message || err);
+  });
+  pendingBackInStockJobs.add(job);
+  void job.finally(() => {
+    pendingBackInStockJobs.delete(job);
+  });
+}
+async function waitForPendingBackInStockNotifications() {
+  while (pendingBackInStockJobs.size > 0) {
+    await Promise.allSettled(Array.from(pendingBackInStockJobs));
+  }
+}
+async function retryFailedBackInStockSubscription(subscriptionId) {
+  const sub = await backInStockRepository.findSubscriptionById(subscriptionId);
+  if (!sub) {
+    throw new BackInStockValidationError("Back-in-stock subscription not found.", 404, "NOT_FOUND");
+  }
+  const hasFailed = sub.whatsappStatus === "FAILED" || sub.websiteStatus === "FAILED" || sub.emailStatus === "FAILED";
+  if (!hasFailed) {
+    throw new BackInStockValidationError(
+      "No failed notification channels to retry for this subscription.",
+      400,
+      "NOTHING_TO_RETRY"
+    );
+  }
+  const batchId = sub.lastRestockBatchId || `retry_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`;
+  return dispatchSubscriptionChannels(sub, {
+    batchId,
+    onlyFailed: true
+  });
+}
+async function cancelCustomerBackInStockSubscription(subscriptionId, identity) {
+  const sub = await backInStockRepository.findSubscriptionById(subscriptionId);
+  if (!sub) {
+    throw new BackInStockValidationError("Subscription not found.", 404, "NOT_FOUND");
+  }
+  const emailLower = identity.email ? String(identity.email).toLowerCase() : null;
+  const owns = identity.customerId && sub.customerId === identity.customerId || emailLower && sub.email === emailLower || identity.phoneE164 && sub.phoneE164 === identity.phoneE164;
+  if (!owns) {
+    throw new BackInStockValidationError("You do not have permission to cancel this subscription.", 403, "FORBIDDEN");
+  }
+  const updated = await backInStockRepository.updateSubscription(sub.id, {
+    status: "CANCELLED"
+  });
+  return updated || sub;
+}
+async function getAdminBackInStockOverview(filter) {
+  const allSubs = await backInStockRepository.listSubscriptions({ limit: 500 });
+  const deliveries = await backInStockRepository.listDeliveriesBySubscriptionIds(allSubs.map((s) => s.id));
+  const deliveriesBySub = /* @__PURE__ */ new Map();
+  for (const d of deliveries) {
+    const arr = deliveriesBySub.get(d.subscriptionId) || [];
+    arr.push(d);
+    deliveriesBySub.set(d.subscriptionId, arr);
+  }
+  const stockByVariant = /* @__PURE__ */ new Map();
+  const uniqueVariantIds = Array.from(new Set(allSubs.map((s) => s.variantId)));
+  await Promise.all(
+    uniqueVariantIds.map(async (vId) => {
+      const inv = await inventoryRepository.getByVariantId(vId).catch(() => null);
+      stockByVariant.set(vId, inv ? Number(inv.quantityAvailable || 0) : 0);
+    })
+  );
+  const demandMap = /* @__PURE__ */ new Map();
+  for (const s of allSubs) {
+    const entry = demandMap.get(s.variantId) || {
+      variantId: s.variantId,
+      productId: s.productId,
+      productName: s.productName,
+      sku: s.sku,
+      size: s.size,
+      color: s.color,
+      currentStock: stockByVariant.get(s.variantId) ?? 0,
+      activeWaitlistCount: 0,
+      notifiedCount: 0,
+      failedCount: 0
+    };
+    if (s.status === "ACTIVE") entry.activeWaitlistCount += 1;
+    else if (s.status === "NOTIFIED") entry.notifiedCount += 1;
+    else if (s.status === "PARTIAL_FAILURE") entry.failedCount += 1;
+    demandMap.set(s.variantId, entry);
+  }
+  let filtered = allSubs;
+  if (filter?.status && filter.status !== "ALL") {
+    filtered = filtered.filter((s) => s.status === filter.status);
+  }
+  if (filter?.search) {
+    const q = String(filter.search).trim().toLowerCase();
+    filtered = filtered.filter(
+      (s) => s.productName.toLowerCase().includes(q) || s.size.toLowerCase().includes(q) || s.color.toLowerCase().includes(q) || (s.sku || "").toLowerCase().includes(q) || (s.customerName || "").toLowerCase().includes(q)
+    );
+  }
+  const summary = {
+    totalSubscriptions: allSubs.length,
+    activeWaitlist: allSubs.filter((s) => s.status === "ACTIVE").length,
+    notifiedCount: allSubs.filter((s) => s.status === "NOTIFIED").length,
+    partialFailureCount: allSubs.filter((s) => s.status === "PARTIAL_FAILURE").length,
+    cancelledCount: allSubs.filter((s) => s.status === "CANCELLED").length,
+    uniqueVariantsDemanded: Array.from(demandMap.values()).filter((d) => d.activeWaitlistCount > 0).length,
+    channelStats: {
+      whatsappSent: allSubs.filter((s) => isTerminalSuccessStatus(s.whatsappStatus)).length,
+      whatsappFailed: allSubs.filter((s) => s.whatsappStatus === "FAILED").length,
+      websiteDelivered: allSubs.filter((s) => isTerminalSuccessStatus(s.websiteStatus)).length,
+      browserPushDelivered: allSubs.filter((s) => s.browserPushStatus === "DELIVERED").length,
+      emailSent: allSubs.filter((s) => isTerminalSuccessStatus(s.emailStatus)).length,
+      emailFailed: allSubs.filter((s) => s.emailStatus === "FAILED").length
+    },
+    whatsappTemplateHealth: getBackInStockWhatsAppTemplateHealth()
+  };
+  const subscriptions = filtered.map((s) => ({
+    id: s.id,
+    productId: s.productId,
+    productName: s.productName,
+    productSlug: s.productSlug,
+    productImage: s.productImage,
+    variantId: s.variantId,
+    sku: s.sku,
+    size: s.size,
+    color: s.color,
+    currentStock: stockByVariant.get(s.variantId) ?? 0,
+    customerName: s.customerName || "Guest Shopper",
+    phoneMask: maskPhone(s.phoneE164),
+    emailMask: maskEmail(s.email),
+    whatsappConsent: s.whatsappConsent,
+    websiteEnabled: s.websiteEnabled,
+    browserPushEnabled: s.browserPushEnabled,
+    emailBackupEnabled: s.emailBackupEnabled,
+    status: s.status,
+    whatsappStatus: s.whatsappStatus,
+    websiteStatus: s.websiteStatus,
+    browserPushStatus: s.browserPushStatus,
+    emailStatus: s.emailStatus,
+    lastFailureSummary: s.lastFailureSummary,
+    notifiedAt: s.notifiedAt,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+    deliveries: (deliveriesBySub.get(s.id) || []).map((d) => ({
+      id: d.id,
+      channel: d.channel,
+      status: d.status,
+      providerName: d.providerName,
+      providerMessageId: d.providerMessageId,
+      attemptCount: d.attemptCount,
+      failureReason: d.failureReason,
+      sentAt: d.sentAt,
+      deliveredAt: d.deliveredAt,
+      readAt: d.readAt,
+      updatedAt: d.updatedAt
+    }))
+  }));
+  return {
+    summary,
+    variantDemand: Array.from(demandMap.values()).sort(
+      (a, b) => b.activeWaitlistCount - a.activeWaitlistCount || b.failedCount - a.failedCount
+    ),
+    subscriptions
+  };
+}
+var BackInStockValidationError, subscriptionLocks, pendingBackInStockJobs;
+var init_backInStockService = __esm({
+  "server/services/notifications/backInStockService.ts"() {
+    init_backInStockRepository();
+    init_productRepository();
+    init_inventoryRepository();
+    init_whatsappCloudService();
+    init_resendEmailService();
+    init_backInStockTemplates();
+    BackInStockValidationError = class extends Error {
+      constructor(message, statusCode = 400, code = "VALIDATION_ERROR") {
+        super(message);
+        this.name = "BackInStockValidationError";
+        this.statusCode = statusCode;
+        this.code = code;
+      }
+    };
+    subscriptionLocks = /* @__PURE__ */ new Map();
+    pendingBackInStockJobs = /* @__PURE__ */ new Set();
+    inventoryRepository.setBackInStockTransitionHook((variantId, previousAvailable, newAvailable) => {
+      triggerVariantBackInStockSafe(variantId, previousAvailable, newAvailable);
+    });
+  }
+});
+
+// server/repositories/inventoryRepository.ts
+import fs11 from "fs";
+import path10 from "path";
+var STORE_PATH3, InventoryRepository, inventoryRepository;
+var init_inventoryRepository = __esm({
+  "server/repositories/inventoryRepository.ts"() {
+    init_prisma();
+    init_productRepository();
+    init_storageHelper();
+    STORE_PATH3 = resolveSecureStorePath("inventory-store.json", "public/generated-assets/inventory-store.json");
+    InventoryRepository = class {
+      constructor() {
+        this.fallbackInventory = /* @__PURE__ */ new Map();
+        this.fallbackMovements = [];
+        this.fallbackReservations = [];
+        this.locks = /* @__PURE__ */ new Map();
+        this.initialized = false;
+        this.loadedFromDisk = false;
+        this.lastMtime = 0;
+        this.backInStockHook = null;
+        this.ensureLoaded();
+        setInterval(() => {
+          this.cleanupExpiredReservations().catch(() => {
+          });
+        }, 6e4).unref();
+      }
+      reloadFromDisk() {
+        this.ensureLoaded(true);
+      }
+      ensureLoaded(force = false) {
+        try {
+          if (fs11.existsSync(STORE_PATH3)) {
+            const stat = fs11.statSync(STORE_PATH3);
+            if (!force && this.initialized && stat.mtimeMs <= this.lastMtime) {
+              return;
+            }
+            const raw = fs11.readFileSync(STORE_PATH3, "utf-8");
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.items)) {
+              this.fallbackInventory.clear();
+              for (const it of parsed.items) {
+                this.fallbackInventory.set(it.variantId, {
+                  ...it,
+                  updatedAt: new Date(it.updatedAt || Date.now())
+                });
+              }
+              if (Array.isArray(parsed.movements)) {
+                this.fallbackMovements = parsed.movements.map((m) => ({
+                  ...m,
+                  createdAt: new Date(m.createdAt || Date.now())
+                }));
+              }
+              if (Array.isArray(parsed.reservations)) {
+                this.fallbackReservations = parsed.reservations;
+              }
+              this.lastMtime = stat.mtimeMs;
+              this.loadedFromDisk = true;
+              this.initialized = true;
+              return;
+            }
+          }
+        } catch (err) {
+          console.warn("[InventoryRepo] Could not load inventory store file:", err);
+        }
+        if (!this.initialized) {
+          this.initialized = true;
+        }
+      }
+      saveToDisk() {
+        try {
+          const dir = path10.dirname(STORE_PATH3);
+          if (!fs11.existsSync(dir)) {
+            fs11.mkdirSync(dir, { recursive: true });
+          }
+          const data = {
+            items: Array.from(this.fallbackInventory.values()),
+            movements: this.fallbackMovements.slice(0, 1e3),
+            reservations: this.fallbackReservations,
+            lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          const tempPath = `${STORE_PATH3}.${process.pid}.${Date.now()}.tmp`;
+          fs11.writeFileSync(tempPath, JSON.stringify(data, null, 2), "utf-8");
+          fs11.renameSync(tempPath, STORE_PATH3);
+          try {
+            this.lastMtime = fs11.statSync(STORE_PATH3).mtimeMs;
+          } catch {
+          }
+        } catch (err) {
+          console.error("[InventoryRepo] Failed to persist inventory to disk:", err);
+        }
+      }
+      async syncPrisma(item) {
+        const prisma2 = getPrismaClient();
+        if (prisma2?.inventory) {
+          try {
+            let targetVariantId = item.variantId;
+            const exists = await prisma2.productVariant.findUnique({ where: { id: item.variantId } });
+            if (!exists) {
+              const bySku = item.sku ? await prisma2.productVariant.findUnique({ where: { sku: item.sku } }) : null;
+              if (bySku) {
+                targetVariantId = bySku.id;
+              } else {
+                return;
+              }
+            }
+            await prisma2.inventory.upsert({
+              where: { variantId: targetVariantId },
+              create: {
+                variantId: targetVariantId,
+                warehouseLocation: "MAIN_MUMBAI",
+                quantityOnHand: item.quantityOnHand,
+                quantityReserved: item.quantityReserved,
+                quantityAvailable: item.quantityAvailable,
+                safetyStock: item.threshold || 5,
+                reorderPoint: 15
+              },
+              update: {
+                quantityOnHand: item.quantityOnHand,
+                quantityReserved: item.quantityReserved,
+                quantityAvailable: item.quantityAvailable
+              }
+            });
+          } catch (err) {
+          }
+        }
+      }
+      /**
+       * Acquire a per-variant lock to prevent race conditions during concurrent orders.
+       */
+      async acquireLock(variantId) {
+        while (this.locks.has(variantId)) {
+          await this.locks.get(variantId);
+        }
+        let resolveLock;
+        const lockPromise = new Promise((resolve) => {
+          resolveLock = resolve;
+        });
+        this.locks.set(variantId, lockPromise);
+        return () => {
+          this.locks.delete(variantId);
+          resolveLock();
+        };
+      }
+      async getByVariantId(variantId) {
+        this.ensureLoaded();
+        const prisma2 = getPrismaClient();
+        if (prisma2?.inventory) {
+          try {
+            let found = await prisma2.inventory.findUnique({
+              where: { variantId }
+            });
+            if (!found) {
+              const pv = await prisma2.productVariant.findFirst({
+                where: { OR: [{ id: variantId }, { sku: variantId }] }
+              });
+              if (pv) {
+                found = await prisma2.inventory.findUnique({
+                  where: { variantId: pv.id }
+                });
+              }
+            }
+            if (found) return found;
+          } catch (e) {
+          }
+        }
+        let item = this.fallbackInventory.get(variantId);
+        if (!item) {
+          for (const it of this.fallbackInventory.values()) {
+            if (it.variantId === variantId || it.sku && it.sku === variantId) {
+              item = it;
+              break;
+            }
+          }
+        }
+        if (!item) {
+          const variant = await productRepository.getVariantById(variantId);
+          if (variant) {
+            for (const it of this.fallbackInventory.values()) {
+              if (it.variantId === variant.id || variant.sku && it.sku === variant.sku) {
+                item = it;
+                break;
+              }
+            }
+            if (!item) {
+              item = {
+                id: `inv-${variant.id}`,
+                variantId: variant.id,
+                sku: variant.sku,
+                quantityOnHand: variant.stock,
+                quantityReserved: variant.reservedStock || 0,
+                quantityAvailable: variant.stock - (variant.reservedStock || 0),
+                lowStockAlert: variant.stock <= 5,
+                threshold: 5,
+                updatedAt: /* @__PURE__ */ new Date()
+              };
+              this.fallbackInventory.set(variant.id, item);
+              this.saveToDisk();
+            }
+          }
+        }
+        return item || null;
+      }
+      async getBySku(sku) {
+        this.ensureLoaded();
+        for (const item of this.fallbackInventory.values()) {
+          if (item.sku === sku) return item;
+        }
+        return null;
+      }
+      async updateStock(variantId, delta, type, operatorId, reason, referenceId) {
+        this.ensureLoaded();
+        if (!variantId || variantId.trim().length === 0) {
+          console.warn("[InventoryRepo] updateStock called with empty variantId, returning dummy");
+          return { id: "dummy", variantId: "", sku: "", quantityOnHand: 0, quantityReserved: 0, quantityAvailable: 0, lowStockAlert: false, threshold: 0, updatedAt: /* @__PURE__ */ new Date() };
+        }
+        const release = await this.acquireLock(variantId);
+        try {
+          if (referenceId && referenceId.trim().length > 0) {
+            const cleanRef = referenceId.trim();
+            const existingMovement = this.fallbackMovements.find((m) => m.referenceId === cleanRef);
+            if (existingMovement) {
+              console.log(`[InventoryRepo] Idempotent hit: movement ${cleanRef} already recorded. Returning current stock.`);
+              const current2 = this.fallbackInventory.get(variantId);
+              if (current2) return current2;
+            }
+          }
+          let current = this.fallbackInventory.get(variantId);
+          if (!current) {
+            for (const it of this.fallbackInventory.values()) {
+              if (it.variantId === variantId || it.sku && it.sku === variantId) {
+                current = it;
+                break;
+              }
+            }
+          }
+          if (!current) {
+            const variant = await productRepository.getVariantById(variantId);
+            if (variant) {
+              for (const it of this.fallbackInventory.values()) {
+                if (it.variantId === variant.id || variant.sku && it.sku === variant.sku) {
+                  current = it;
+                  break;
+                }
+              }
+            }
+            if (!current) {
+              const initialStock = variant ? variant.stock : 20;
+              current = {
+                id: `inv-${variant?.id || variantId}`,
+                variantId: variant?.id || variantId,
+                sku: variant?.sku || `SKU-${variantId}`,
+                quantityOnHand: initialStock,
+                quantityReserved: 0,
+                quantityAvailable: initialStock,
+                lowStockAlert: initialStock <= 5,
+                threshold: 5,
+                updatedAt: /* @__PURE__ */ new Date()
+              };
+              this.fallbackInventory.set(current.variantId, current);
+            }
+          }
+          if (current && current.variantId !== variantId) {
+            this.fallbackInventory.set(variantId, current);
+          }
+          const previousQuantity = current.quantityOnHand;
+          const previousAvailable = current.quantityAvailable;
+          if (delta < 0 && previousQuantity + delta < 0) {
+            throw new Error(
+              `Insufficient stock for item (${current.sku}): Available ${previousQuantity}, requested ${Math.abs(delta)}.`
+            );
+          }
+          const newQuantity = previousQuantity + delta;
+          current.quantityOnHand = newQuantity;
+          current.quantityAvailable = Math.max(0, newQuantity - current.quantityReserved);
+          current.lowStockAlert = current.quantityAvailable <= current.threshold;
+          current.updatedAt = /* @__PURE__ */ new Date();
+          const movement = {
+            id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
+            variantId,
+            sku: current.sku,
+            movementType: type,
+            quantityDelta: delta,
+            previousQuantity,
+            newQuantity,
+            referenceId,
+            operatorId,
+            reason,
+            createdAt: /* @__PURE__ */ new Date()
+          };
+          this.fallbackMovements.unshift(movement);
+          this.saveToDisk();
+          await this.syncPrisma(current);
+          try {
+            await productRepository.updateVariantStock(variantId, newQuantity);
+            if (current.sku) {
+              await productRepository.updateVariantStock(current.sku, newQuantity);
+            }
+          } catch (err) {
+            console.warn("[InventoryRepo] Warning syncing variant stock to product repository:", err);
+          }
+          if (previousAvailable <= 0 && current.quantityAvailable > 0) {
+            this.emitBackInStockTransition(current.variantId, previousAvailable, current.quantityAvailable);
+          }
+          return current;
+        } finally {
+          release();
+        }
+      }
+      /**
+       * Idempotently deduct stock for an order item.
+       * If already deducted for this order + variant, skips deduction.
+       */
+      async deductStock(variantId, quantity, reason, orderId) {
+        const referenceId = orderId ? `ORDER_DEDUCT_${orderId}_${variantId}` : void 0;
+        return this.updateStock(
+          variantId,
+          -Math.abs(quantity),
+          "ORDER_FULFILLMENT",
+          orderId || "ORDER_SERVICE",
+          reason || "Order stock allocation",
+          referenceId
+        );
+      }
+      /**
+       * Idempotently restore stock for a cancelled/returned order item.
+       * If already restored for this order + variant, skips restoration.
+       */
+      async restoreStock(variantId, quantity, reason, orderId) {
+        const referenceId = orderId ? `ORDER_RESTOCK_${orderId}_${variantId}` : void 0;
+        return this.updateStock(
+          variantId,
+          Math.abs(quantity),
+          "RETURN_RESTOCK",
+          orderId || "ORDER_SERVICE",
+          reason || "Order stock restoration",
+          referenceId
+        );
+      }
+      /**
+       * Atomic stock reservation during checkout.
+       * Holds the unit for the customer with an expiration TTL (default 15 minutes).
+       * Prevents simultaneous customers from reserving the same stock.
+       */
+      async reserveStock(variantId, quantity, orderId, ttlMinutes = 15) {
+        this.ensureLoaded();
+        await this.cleanupExpiredReservations();
+        const release = await this.acquireLock(variantId);
+        try {
+          const existing = this.fallbackReservations.find(
+            (r) => r.orderId === orderId && r.variantId === variantId
+          );
+          if (existing) {
+            const cur = this.fallbackInventory.get(variantId);
+            if (cur) return cur;
+          }
+          let current = await this.getByVariantId(variantId);
+          if (!current) {
+            throw new Error(`Inventory item for variant ${variantId} not found.`);
+          }
+          if (current.quantityAvailable < quantity) {
+            throw new Error(
+              `Insufficient stock for item (${current.sku}): Available ${current.quantityAvailable}, requested ${quantity}.`
+            );
+          }
+          current.quantityReserved += quantity;
+          current.quantityAvailable = Math.max(0, current.quantityOnHand - current.quantityReserved);
+          current.lowStockAlert = current.quantityAvailable <= current.threshold;
+          current.updatedAt = /* @__PURE__ */ new Date();
+          const reservation = {
+            id: `res-${orderId}-${variantId}`,
+            variantId,
+            sku: current.sku,
+            orderId,
+            quantity,
+            createdAt: Date.now(),
+            expiresAt: Date.now() + ttlMinutes * 60 * 1e3
+          };
+          this.fallbackReservations.push(reservation);
+          this.fallbackMovements.unshift({
+            id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
+            variantId,
+            sku: current.sku,
+            movementType: "ORDER_RESERVED",
+            quantityDelta: 0,
+            previousQuantity: current.quantityAvailable + quantity,
+            newQuantity: current.quantityAvailable,
+            referenceId: `RES_${orderId}_${variantId}`,
+            operatorId: orderId,
+            reason: `Checkout reservation held for ${ttlMinutes}m`,
+            createdAt: /* @__PURE__ */ new Date()
+          });
+          this.saveToDisk();
+          await this.syncPrisma(current);
+          return current;
+        } finally {
+          release();
+        }
+      }
+      /**
+       * Release reservation if checkout is abandoned, expired, or payment failed.
+       */
+      async releaseReservation(variantId, quantity, orderId, reason = "Checkout reservation released") {
+        this.ensureLoaded();
+        const release = await this.acquireLock(variantId);
+        try {
+          const resIndex = this.fallbackReservations.findIndex(
+            (r) => r.orderId === orderId && r.variantId === variantId
+          );
+          const reservation = resIndex !== -1 ? this.fallbackReservations[resIndex] : null;
+          const releaseQty = reservation ? reservation.quantity : quantity;
+          if (resIndex !== -1) {
+            this.fallbackReservations.splice(resIndex, 1);
+          }
+          const current = this.fallbackInventory.get(variantId);
+          if (!current) return null;
+          const previousAvailable = current.quantityAvailable;
+          current.quantityReserved = Math.max(0, current.quantityReserved - releaseQty);
+          current.quantityAvailable = Math.max(0, current.quantityOnHand - current.quantityReserved);
+          current.lowStockAlert = current.quantityAvailable <= current.threshold;
+          current.updatedAt = /* @__PURE__ */ new Date();
+          this.fallbackMovements.unshift({
+            id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
+            variantId,
+            sku: current.sku,
+            movementType: "ORDER_RELEASED",
+            quantityDelta: 0,
+            previousQuantity: current.quantityAvailable - releaseQty,
+            newQuantity: current.quantityAvailable,
+            referenceId: `REL_${orderId}_${variantId}`,
+            operatorId: orderId,
+            reason,
+            createdAt: /* @__PURE__ */ new Date()
+          });
+          this.saveToDisk();
+          await this.syncPrisma(current);
+          if (previousAvailable <= 0 && current.quantityAvailable > 0) {
+            this.emitBackInStockTransition(current.variantId, previousAvailable, current.quantityAvailable);
+          }
+          return current;
+        } finally {
+          release();
+        }
+      }
+      /**
+       * Permanently deduct reserved stock exactly once upon verified payment.
+       */
+      async commitReservation(variantId, quantity, orderId) {
+        this.ensureLoaded();
+        const release = await this.acquireLock(variantId);
+        try {
+          const referenceId = `ORDER_DEDUCT_${orderId}_${variantId}`;
+          const existing = this.fallbackMovements.find((m) => m.referenceId === referenceId);
+          if (existing) {
+            const cur = this.fallbackInventory.get(variantId);
+            if (cur) return cur;
+          }
+          const resIndex = this.fallbackReservations.findIndex(
+            (r) => r.orderId === orderId && r.variantId === variantId
+          );
+          if (resIndex !== -1) {
+            this.fallbackReservations.splice(resIndex, 1);
+          }
+          let current = this.fallbackInventory.get(variantId);
+          if (!current) {
+            current = await this.getByVariantId(variantId);
+          }
+          if (!current) {
+            throw new Error(`Inventory item for variant ${variantId} not found.`);
+          }
+          const prevOnHand = current.quantityOnHand;
+          if (prevOnHand - quantity < 0) {
+            throw new Error(
+              `Insufficient stock to fulfill item (${current.sku}): Available ${prevOnHand}, requested ${quantity}.`
+            );
+          }
+          current.quantityReserved = Math.max(0, current.quantityReserved - quantity);
+          current.quantityOnHand = prevOnHand - quantity;
+          current.quantityAvailable = Math.max(0, current.quantityOnHand - current.quantityReserved);
+          current.lowStockAlert = current.quantityAvailable <= current.threshold;
+          current.updatedAt = /* @__PURE__ */ new Date();
+          this.fallbackMovements.unshift({
+            id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
+            variantId,
+            sku: current.sku,
+            movementType: "ORDER_FULFILLMENT",
+            quantityDelta: -quantity,
+            previousQuantity: prevOnHand,
+            newQuantity: current.quantityOnHand,
+            referenceId,
+            operatorId: orderId,
+            reason: `Payment verified & order ${orderId} fulfilled`,
+            createdAt: /* @__PURE__ */ new Date()
+          });
+          this.saveToDisk();
+          await this.syncPrisma(current);
+          try {
+            await productRepository.updateVariantStock(variantId, current.quantityOnHand);
+            if (current.sku) {
+              await productRepository.updateVariantStock(current.sku, current.quantityOnHand);
+            }
+          } catch (err) {
+            console.warn("[InventoryRepo] Warning syncing stock to product repo:", err);
+          }
+          return current;
+        } finally {
+          release();
+        }
+      }
+      /**
+       * Sweeps and automatically releases expired reservations.
+       */
+      async cleanupExpiredReservations() {
+        const now = Date.now();
+        const expired = this.fallbackReservations.filter((r) => r.expiresAt < now);
+        if (expired.length === 0) return 0;
+        for (const exp of expired) {
+          try {
+            await this.releaseReservation(
+              exp.variantId,
+              exp.quantity,
+              exp.orderId,
+              "Checkout hold expired (TTL 15m elapsed)"
+            );
+          } catch (err) {
+            console.warn("[InventoryRepo] Error releasing expired reservation:", err);
+          }
+        }
+        return expired.length;
+      }
+      async setStock(variantId, newStock, operatorId, reason) {
+        this.ensureLoaded();
+        const release = await this.acquireLock(variantId);
+        try {
+          this.fallbackReservations = this.fallbackReservations.filter((r) => r.variantId !== variantId);
+          let current = this.fallbackInventory.get(variantId);
+          if (!current) {
+            current = await this.getByVariantId(variantId);
+          }
+          const previousAvailable = current ? current.quantityAvailable : 0;
+          const hadExisting = Boolean(current);
+          if (!current) {
+            const variant = await productRepository.getVariantById(variantId);
+            current = {
+              id: `inv-${variantId}`,
+              variantId,
+              sku: variant?.sku || `SKU-${variantId}`,
+              quantityOnHand: newStock,
+              quantityReserved: 0,
+              quantityAvailable: newStock,
+              lowStockAlert: newStock <= 5,
+              threshold: 5,
+              updatedAt: /* @__PURE__ */ new Date()
+            };
+            this.fallbackInventory.set(variantId, current);
+          } else {
+            const prev = current.quantityOnHand;
+            current.quantityReserved = 0;
+            current.quantityOnHand = newStock;
+            current.quantityAvailable = newStock;
+            current.lowStockAlert = newStock <= current.threshold;
+            current.updatedAt = /* @__PURE__ */ new Date();
+            this.fallbackMovements.unshift({
+              id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
+              variantId,
+              sku: current.sku,
+              movementType: "AUDIT_ADJUSTMENT",
+              quantityDelta: newStock - prev,
+              previousQuantity: prev,
+              newQuantity: newStock,
+              operatorId,
+              reason: reason || "Manual stock override",
+              createdAt: /* @__PURE__ */ new Date()
+            });
+          }
+          this.saveToDisk();
+          await this.syncPrisma(current);
+          try {
+            await productRepository.updateVariantStock(variantId, newStock);
+            if (current.sku) {
+              await productRepository.updateVariantStock(current.sku, newStock);
+            }
+          } catch (err) {
+          }
+          if (hadExisting && previousAvailable <= 0 && current.quantityAvailable > 0) {
+            this.emitBackInStockTransition(current.variantId, previousAvailable, current.quantityAvailable);
+          }
+          return current;
+        } finally {
+          release();
+        }
+      }
+      async deleteItem(variantId, operatorId = "ADMIN", reason = "Manual deletion in Admin") {
+        this.ensureLoaded();
+        const release = await this.acquireLock(variantId);
+        try {
+          const current = await this.getByVariantId(variantId);
+          if (!current) return false;
+          this.fallbackInventory.delete(variantId);
+          this.fallbackInventory.delete(current.variantId);
+          if (current.sku) {
+            this.fallbackInventory.delete(current.sku);
+          }
+          for (const [key, val] of this.fallbackInventory.entries()) {
+            if (val.variantId === variantId || val.variantId === current.variantId || val.sku === current.sku || val.id === current.id) {
+              this.fallbackInventory.delete(key);
+            }
+          }
+          const prisma2 = getPrismaClient();
+          if (prisma2?.inventory) {
+            try {
+              await prisma2.inventory.deleteMany({
+                where: {
+                  OR: [
+                    { variantId },
+                    { variantId: current.variantId },
+                    { id: current.id }
+                  ]
+                }
+              });
+            } catch (err) {
+              console.warn("[InventoryRepo] Error deleting from Prisma inventory:", err);
+            }
+          }
+          const movement = {
+            id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            variantId: current.variantId,
+            sku: current.sku,
+            movementType: "AUDIT_ADJUSTMENT",
+            quantityDelta: -current.quantityAvailable,
+            previousQuantity: current.quantityAvailable,
+            newQuantity: 0,
+            reason: `Item Deleted: ${reason}`,
+            operatorId,
+            createdAt: /* @__PURE__ */ new Date()
+          };
+          this.fallbackMovements.unshift(movement);
+          if (this.fallbackMovements.length > 500) {
+            this.fallbackMovements = this.fallbackMovements.slice(0, 500);
+          }
+          this.saveToDisk();
+          return true;
+        } finally {
+          release();
+        }
+      }
+      async syncProductVariants(variants) {
+        this.ensureLoaded();
+        if (!Array.isArray(variants) || variants.length === 0) return;
+        let changed = false;
+        const restockedTransitions = [];
+        for (const v of variants) {
+          if (!v.id) continue;
+          const existing = this.fallbackInventory.get(v.id);
+          const stockVal = Math.max(0, Number(v.stock ?? 0));
+          const reservedVal = Math.max(0, Number(v.reservedStock ?? existing?.quantityReserved ?? 0));
+          const availableVal = Math.max(0, stockVal - reservedVal);
+          if (existing) {
+            const previousAvailable = existing.quantityAvailable;
+            existing.sku = v.sku || existing.sku;
+            existing.quantityOnHand = stockVal;
+            existing.quantityReserved = reservedVal;
+            existing.quantityAvailable = availableVal;
+            existing.lowStockAlert = availableVal <= existing.threshold;
+            existing.updatedAt = /* @__PURE__ */ new Date();
+            this.fallbackInventory.set(v.id, existing);
+            if (previousAvailable <= 0 && availableVal > 0) {
+              restockedTransitions.push({
+                variantId: v.id,
+                previousAvailable,
+                newAvailable: availableVal
+              });
+            }
+          } else {
+            this.fallbackInventory.set(v.id, {
+              id: `inv-${v.id}`,
+              variantId: v.id,
+              sku: v.sku || `SKU-${v.id}`,
+              quantityOnHand: stockVal,
+              quantityReserved: reservedVal,
+              quantityAvailable: availableVal,
+              lowStockAlert: availableVal <= 5,
+              threshold: 5,
+              updatedAt: /* @__PURE__ */ new Date()
+            });
+          }
+          changed = true;
+        }
+        if (changed) {
+          this.loadedFromDisk = true;
+          this.saveToDisk();
+        }
+        for (const tr of restockedTransitions) {
+          this.emitBackInStockTransition(tr.variantId, tr.previousAvailable, tr.newAvailable);
+        }
+      }
+      setBackInStockTransitionHook(hook) {
+        this.backInStockHook = hook;
+      }
+      emitBackInStockTransition(variantId, previousAvailable, newAvailable) {
+        if (!(previousAvailable <= 0 && newAvailable > 0)) return;
+        if (this.backInStockHook) {
+          try {
+            this.backInStockHook(variantId, previousAvailable, newAvailable);
+          } catch (err) {
+            console.warn("[InventoryRepo] Back-in-stock transition hook error:", err);
+          }
+          return;
+        }
+        void Promise.resolve().then(() => (init_backInStockService(), backInStockService_exports)).then((mod) => mod.triggerVariantBackInStockSafe(variantId, previousAvailable, newAvailable)).catch(() => {
+        });
+      }
+      async deleteByVariantIds(variantIds) {
+        this.ensureLoaded();
+        if (!Array.isArray(variantIds) || variantIds.length === 0) return;
+        let changed = false;
+        for (const vid of variantIds) {
+          if (this.fallbackInventory.delete(vid)) changed = true;
+          for (const [k, val] of this.fallbackInventory.entries()) {
+            if (val.variantId === vid || val.sku === vid || val.id === vid) {
+              this.fallbackInventory.delete(k);
+              changed = true;
+            }
+          }
+        }
+        if (changed) {
+          this.loadedFromDisk = true;
+          this.saveToDisk();
+        }
+      }
+      async bulkDelete(targetIds, operatorId = "ADMIN", reason = "Bulk product removal / Warehouse clearance") {
+        this.ensureLoaded();
+        const cleanIds = Array.from(
+          new Set(
+            (targetIds || []).map((x) => typeof x === "string" ? x.trim() : "").filter((x) => x.length > 0 && x !== "unlinked")
+          )
+        );
+        if (cleanIds.length === 0) {
+          return { deletedCount: 0, deletedVariantIds: [], deletedSkus: [] };
+        }
+        const targetSet = new Set(cleanIds);
+        const deletedVariantIds = [];
+        const deletedSkus = [];
+        const deletedRecordIds = [];
+        for (const [key, val] of Array.from(this.fallbackInventory.entries())) {
+          const isMatch = targetSet.has(key) || targetSet.has(val.id) || targetSet.has(val.variantId) || val.sku && targetSet.has(val.sku);
+          if (isMatch) {
+            this.fallbackInventory.delete(key);
+            deletedVariantIds.push(val.variantId);
+            if (val.sku) deletedSkus.push(val.sku);
+            deletedRecordIds.push(val.id);
+            this.fallbackMovements.unshift({
+              id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              variantId: val.variantId,
+              sku: val.sku,
+              movementType: "AUDIT_ADJUSTMENT",
+              quantityDelta: -val.quantityAvailable,
+              previousQuantity: val.quantityAvailable,
+              newQuantity: 0,
+              reason: `Bulk Deleted: ${reason}`,
+              operatorId,
+              createdAt: /* @__PURE__ */ new Date()
+            });
+          }
+        }
+        if (this.fallbackMovements.length > 500) {
+          this.fallbackMovements = this.fallbackMovements.slice(0, 500);
+        }
+        const prisma2 = getPrismaClient();
+        if (prisma2?.inventory && (deletedVariantIds.length > 0 || deletedRecordIds.length > 0)) {
+          try {
+            await prisma2.inventory.deleteMany({
+              where: {
+                OR: [
+                  { variantId: { in: deletedVariantIds } },
+                  { id: { in: deletedRecordIds } }
+                ]
+              }
+            });
+          } catch (err) {
+            console.warn("[InventoryRepo] Error bulk deleting from Prisma inventory:", err);
+          }
+        }
+        if (deletedVariantIds.length > 0) {
+          this.loadedFromDisk = true;
+          this.saveToDisk();
+        }
+        return {
+          deletedCount: deletedVariantIds.length,
+          deletedVariantIds: Array.from(new Set(deletedVariantIds)),
+          deletedSkus: Array.from(new Set(deletedSkus))
+        };
+      }
+      async syncFromProducts() {
+        this.ensureLoaded();
+        const prods = await productRepository.getAll({ status: "ALL" });
+        let addedCount = 0;
+        for (const p of prods) {
+          if (!Array.isArray(p.variants)) continue;
+          for (const v of p.variants) {
+            if (!v.id) continue;
+            const alreadyExists = this.fallbackInventory.has(v.id) || Array.from(this.fallbackInventory.values()).some((it) => it.sku === v.sku);
+            if (!alreadyExists) {
+              const stockVal = Math.max(0, Number(v.stock ?? 0));
+              const reservedVal = Math.max(0, Number(v.reservedStock ?? 0));
+              const availableVal = Math.max(0, stockVal - reservedVal);
+              this.fallbackInventory.set(v.id, {
+                id: `inv-${v.id}`,
+                variantId: v.id,
+                sku: v.sku || `SKU-${v.id}`,
+                quantityOnHand: stockVal,
+                quantityReserved: reservedVal,
+                quantityAvailable: availableVal,
+                lowStockAlert: availableVal <= 5,
+                threshold: 5,
+                updatedAt: /* @__PURE__ */ new Date()
+              });
+              addedCount++;
+            }
+          }
+        }
+        if (addedCount > 0) {
+          this.loadedFromDisk = true;
+          this.saveToDisk();
+        }
+        return { addedCount, totalCount: this.fallbackInventory.size };
+      }
+      async clearAll() {
+        this.fallbackInventory.clear();
+        this.fallbackMovements = [];
+        this.fallbackReservations = [];
+        const prisma2 = getPrismaClient();
+        if (prisma2?.inventory) {
+          try {
+            await prisma2.stockReservation?.deleteMany?.({});
+            await prisma2.inventoryMovement?.deleteMany?.({});
+            await prisma2.inventory.deleteMany({});
+          } catch (err) {
+            console.warn("[InventoryRepo] Prisma clearAll error:", err);
+          }
+        }
+        this.loadedFromDisk = true;
+        this.saveToDisk();
+        console.log("[InventoryRepo] Cleared all inventory records from memory and disk store.");
+      }
+      async getAll() {
+        this.ensureLoaded();
+        if (!this.loadedFromDisk && this.fallbackInventory.size === 0) {
+          const prods = await productRepository.getAll();
+          for (const p of prods) {
+            if (p.variants) {
+              for (const v of p.variants) {
+                if (!this.fallbackInventory.has(v.id)) {
+                  this.fallbackInventory.set(v.id, {
+                    id: `inv-${v.id}`,
+                    variantId: v.id,
+                    sku: v.sku,
+                    quantityOnHand: v.stock,
+                    quantityReserved: v.reservedStock || 0,
+                    quantityAvailable: v.stock - (v.reservedStock || 0),
+                    lowStockAlert: v.stock <= 5,
+                    threshold: 5,
+                    updatedAt: /* @__PURE__ */ new Date()
+                  });
+                }
+              }
+            }
+          }
+          this.loadedFromDisk = true;
+          this.saveToDisk();
+        }
+        return Array.from(this.fallbackInventory.values());
+      }
+      async getMovements(limit = 50) {
+        this.ensureLoaded();
+        return this.fallbackMovements.slice(0, limit);
+      }
+    };
+    inventoryRepository = new InventoryRepository();
+  }
+});
+
 // server/repositories/cmsRepository.ts
-import fs15 from "fs";
-import path13 from "path";
-var STORE_PATH5, BASELINE_SECTIONS, BASELINE_HERO, BASELINE_TABS, BASELINE_CONTACT_CHANNELS, BASELINE_SETTINGS, CmsRepository, cmsRepository;
+import fs12 from "fs";
+import path11 from "path";
+var STORE_PATH4, BASELINE_SECTIONS, BASELINE_HERO, BASELINE_TABS, BASELINE_CONTACT_CHANNELS, BASELINE_SETTINGS, CmsRepository, cmsRepository;
 var init_cmsRepository = __esm({
   "server/repositories/cmsRepository.ts"() {
     init_prisma();
     init_storageHelper();
     init_mediaCoordination();
-    STORE_PATH5 = resolveSecureStorePath("cms-store.json", "public/generated-assets/cms-store.json");
+    STORE_PATH4 = resolveSecureStorePath("cms-store.json", "public/generated-assets/cms-store.json");
     BASELINE_SECTIONS = [
       { id: "sec-1", key: "hero", type: "hero", name: '01. Hero "Wear Your World"', title: '01. Hero "Wear Your World"', description: "Cinematic hero stage with original character cards and particle canvas", isEnabled: true, order: 1 },
       { id: "sec-2", key: "department_portals", type: "department_portals", name: "02. Visual Department Gateways", title: "02. Visual Department Gateways", description: "Dual store gateways: Men (30 Drops) vs Kids (24 Drops)", isEnabled: true, order: 2 },
@@ -5383,6 +9835,8 @@ var init_cmsRepository = __esm({
       codFee: 50,
       orderPrefix: "TORI-",
       maintenanceMode: false,
+      twinComboEnabled: true,
+      kidsComingSoon: false,
       twoFactorRequiredForStaff: false,
       allowGuestCheckout: true,
       autoArchiveOutOfStock: false,
@@ -5423,19 +9877,22 @@ var init_cmsRepository = __esm({
           }).sort((a, b) => a.displayOrder - b.displayOrder) : BASELINE_CONTACT_CHANNELS.map((c) => ({ ...c, url: c.valueOrUrl, enabled: c.isEnabled })),
           returnWindowDays: Math.max(1, Math.min(60, Number(raw?.returnWindowDays || base.returnWindowDays || 7))),
           exchangeEnabled: raw?.exchangeEnabled !== void 0 ? Boolean(raw.exchangeEnabled) : true,
+          twinComboEnabled: raw?.twinComboEnabled !== void 0 ? Boolean(raw.twinComboEnabled) : true,
+          kidsComingSoon: raw?.kidsComingSoon !== void 0 ? Boolean(raw.kidsComingSoon) : false,
           metaBusiness: {
             domainVerificationCode: String(raw?.metaBusiness?.domainVerificationCode || "").trim(),
             pixelId: String(raw?.metaBusiness?.pixelId || "").replace(/[^0-9a-zA-Z_-]/g, "").trim(),
             capiEnabled: Boolean(raw?.metaBusiness?.capiEnabled)
-          }
+          },
+          customPrintStudio: raw?.customPrintStudio ?? base.customPrintStudio
         };
         return merged;
       }
       ensureLoaded() {
         if (this.initialized) return;
         try {
-          if (fs15.existsSync(STORE_PATH5)) {
-            const raw = fs15.readFileSync(STORE_PATH5, "utf-8");
+          if (fs12.existsSync(STORE_PATH4)) {
+            const raw = fs12.readFileSync(STORE_PATH4, "utf-8");
             const parsed = JSON.parse(raw);
             if (parsed && parsed.frontPage) {
               this.buildDefaults();
@@ -5756,17 +10213,17 @@ var init_cmsRepository = __esm({
       }
       saveToDisk() {
         try {
-          const dir = path13.dirname(STORE_PATH5);
-          if (!fs15.existsSync(dir)) {
-            fs15.mkdirSync(dir, { recursive: true });
+          const dir = path11.dirname(STORE_PATH4);
+          if (!fs12.existsSync(dir)) {
+            fs12.mkdirSync(dir, { recursive: true });
           }
           const data = {
             frontPage: this.frontPageData,
             storeSettings: this.storeSettings
           };
-          const tmpPath = `${STORE_PATH5}.${process.pid}.${Date.now()}.tmp`;
-          fs15.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8");
-          fs15.renameSync(tmpPath, STORE_PATH5);
+          const tmpPath = `${STORE_PATH4}.${process.pid}.${Date.now()}.tmp`;
+          fs12.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8");
+          fs12.renameSync(tmpPath, STORE_PATH4);
         } catch (err) {
           console.error("[CmsRepo] Failed to save CMS data to disk:", err);
           throw err;
@@ -6037,7 +10494,7 @@ var init_cmsRepository = __esm({
                       key: `store_${key}`,
                       value: typeof value === "object" ? JSON.stringify(value) : String(value),
                       group: "GENERAL",
-                      isPublic: ["freeShippingThreshold", "standardShippingFee", "codFee", "maintenanceMode", "returnWindowDays"].includes(key)
+                      isPublic: ["freeShippingThreshold", "standardShippingFee", "codFee", "maintenanceMode", "twinComboEnabled", "kidsComingSoon", "returnWindowDays"].includes(key)
                     },
                     update: {
                       value: typeof value === "object" ? JSON.stringify(value) : String(value)
@@ -6081,9 +10538,9 @@ var metaCapiService_exports = {};
 __export(metaCapiService_exports, {
   dispatchMetaCapiEvent: () => dispatchMetaCapiEvent
 });
-import crypto17 from "crypto";
+import crypto22 from "crypto";
 function sha256Normalized(value) {
-  return crypto17.createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
+  return crypto22.createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
 }
 async function dispatchMetaCapiEvent(input) {
   try {
@@ -6156,8 +10613,8 @@ var init_metaCapiService = __esm({
 import "dotenv/config";
 import express2 from "express";
 import http from "http";
-import path24 from "path";
-import fs25 from "fs";
+import path26 from "path";
+import fs27 from "fs";
 
 // server/geminiImageService.ts
 import { GoogleGenAI } from "@google/genai";
@@ -10224,1105 +14681,8 @@ var AuthStore = class {
 };
 var authStore = new AuthStore();
 
-// server/repositories/productRepository.ts
-init_prisma();
-init_products();
-init_constants();
-init_storageHelper();
-init_mediaCoordination();
-import fs7 from "fs";
-import path6 from "path";
-var PERSIST_FILE = resolveSecureStorePath("custom-products-store.json", "public/generated-assets/custom-products-store.json");
-var TOMBSTONES_FILE = resolveSecureStorePath("deleted-product-ids.json", "public/generated-assets/deleted-product-ids.json");
-var CATEGORIES_FILE = resolveSecureStorePath("categories-store.json");
-var ProductRepository = class {
-  constructor() {
-    this.fallbackProducts = /* @__PURE__ */ new Map();
-    this.fallbackCategories = /* @__PURE__ */ new Map();
-    this.fallbackCollections = /* @__PURE__ */ new Map();
-    this.deletedProductIds = /* @__PURE__ */ new Set();
-    this.loadTombstones();
-    this.initializeSeedData();
-  }
-  loadTombstones() {
-    try {
-      if (fs7.existsSync(TOMBSTONES_FILE)) {
-        const raw = fs7.readFileSync(TOMBSTONES_FILE, "utf-8");
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          parsed.forEach((id) => this.deletedProductIds.add(id));
-          console.log(`[REPO] Loaded ${this.deletedProductIds.size} tombstones from ${TOMBSTONES_FILE}`);
-        }
-      }
-    } catch (err) {
-      console.warn("[REPO] Failed to load tombstones from disk:", err);
-    }
-  }
-  persistTombstones() {
-    try {
-      const dir = path6.dirname(TOMBSTONES_FILE);
-      if (!fs7.existsSync(dir)) {
-        fs7.mkdirSync(dir, { recursive: true });
-      }
-      const tmp = `${TOMBSTONES_FILE}.${process.pid}.${Date.now()}.tmp`;
-      fs7.writeFileSync(tmp, JSON.stringify(Array.from(this.deletedProductIds), null, 2), "utf-8");
-      fs7.renameSync(tmp, TOMBSTONES_FILE);
-    } catch (err) {
-      console.warn("[REPO] Failed to persist tombstones to disk:", err);
-    }
-  }
-  loadCategoriesFromDisk() {
-    try {
-      if (fs7.existsSync(CATEGORIES_FILE)) {
-        const parsed = JSON.parse(fs7.readFileSync(CATEGORIES_FILE, "utf-8"));
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          this.fallbackCategories.clear();
-          parsed.forEach((c) => {
-            if (!c?.id) return;
-            const active = c.isEnabled !== void 0 ? Boolean(c.isEnabled) : c.isActive !== false;
-            this.fallbackCategories.set(c.id, {
-              ...c,
-              department: ["ALL", "MEN", "KIDS", "UNISEX"].includes(String(c.department || "").toUpperCase()) ? String(c.department).toUpperCase() : "MEN",
-              parentId: c.parentId || null,
-              isActive: active,
-              isEnabled: active,
-              showInNav: c.showInNav !== false,
-              displayOrder: Number.isFinite(Number(c.displayOrder)) ? Number(c.displayOrder) : 99
-            });
-          });
-          return true;
-        }
-      }
-    } catch (err) {
-      console.warn("[REPO] Failed to load categories from disk:", err);
-    }
-    return false;
-  }
-  persistCategoriesToDisk() {
-    try {
-      const dir = path6.dirname(CATEGORIES_FILE);
-      if (!fs7.existsSync(dir)) fs7.mkdirSync(dir, { recursive: true });
-      const tmp = `${CATEGORIES_FILE}.${process.pid}.tmp`;
-      const list = Array.from(this.fallbackCategories.values()).sort((a, b) => a.displayOrder - b.displayOrder);
-      fs7.writeFileSync(tmp, JSON.stringify(list, null, 2), "utf-8");
-      fs7.renameSync(tmp, CATEGORIES_FILE);
-    } catch (err) {
-      console.warn("[REPO] Failed to persist categories to disk:", err);
-    }
-  }
-  initializeSeedData() {
-    const loadedCategories = this.loadCategoriesFromDisk();
-    if (!loadedCategories) {
-      MEN_WORLDS.forEach((w, idx) => {
-        const cat = {
-          id: `cat-men-${idx + 1}`,
-          name: w.name,
-          slug: w.id.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-          department: "MEN",
-          description: w.tagline,
-          image: w.heroImage,
-          bannerImage: w.heroImage,
-          seoTitle: `${w.name} Anime Streetwear | TORI-WEAR`,
-          seoDescription: w.tagline,
-          displayOrder: idx + 1,
-          isActive: true,
-          isEnabled: true,
-          showInNav: true
-        };
-        this.fallbackCategories.set(cat.id, cat);
-      });
-      KIDS_WORLDS.forEach((w, idx) => {
-        const cat = {
-          id: `cat-kids-${idx + 1}`,
-          name: w.name,
-          slug: w.id.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-          department: "KIDS",
-          description: w.tagline,
-          image: w.heroImage,
-          bannerImage: w.heroImage,
-          seoTitle: `${w.name} Kids Anime Streetwear | TORI-WEAR`,
-          seoDescription: w.tagline,
-          displayOrder: 10 + idx + 1,
-          isActive: true,
-          isEnabled: true,
-          showInNav: true
-        };
-        this.fallbackCategories.set(cat.id, cat);
-      });
-      const coreGarmentCategories = [
-        {
-          id: "cat-oversized-tees",
-          name: "Oversized T-Shirts",
-          slug: "oversized-tees",
-          department: "MEN",
-          description: "240 GSM heavyweight boxy oversized silhouettes.",
-          seoTitle: "Oversized 240 GSM Anime T-Shirts | TORI-WEAR",
-          seoDescription: "Shop heavyweight 240 GSM oversized Japanese anime streetwear tees engineered for structured drape.",
-          displayOrder: 21,
-          isActive: true,
-          isEnabled: true,
-          showInNav: true
-        },
-        {
-          id: "cat-drop-shoulder",
-          name: "Drop Shoulder Tees",
-          slug: "drop-shoulder",
-          department: "UNISEX",
-          description: "Relaxed drop-shoulder cuts with archival puff & screen prints.",
-          seoTitle: "Drop Shoulder Anime Streetwear | TORI-WEAR",
-          seoDescription: "Original manga-inspired drop shoulder tees in 240 GSM combed cotton.",
-          displayOrder: 22,
-          isActive: true,
-          isEnabled: true,
-          showInNav: true
-        },
-        {
-          id: "cat-hoodies",
-          name: "Heavyweight Hoodies",
-          slug: "hoodies",
-          department: "UNISEX",
-          description: "Fleece-lined anime outerwear built for midnight runs.",
-          seoTitle: "Heavyweight Anime Hoodies | TORI-WEAR",
-          seoDescription: "Heavyweight original anime streetwear hoodies & winter capsules.",
-          displayOrder: 23,
-          isActive: true,
-          isEnabled: true,
-          showInNav: true
-        }
-      ];
-      coreGarmentCategories.forEach((c) => this.fallbackCategories.set(c.id, c));
-      this.persistCategoriesToDisk();
-    }
-    const collections = [
-      {
-        id: "col-new-drop",
-        name: "New Drop & Chapter 01",
-        slug: "new-drop",
-        subtitle: "Latest Original Streetwear Capsules",
-        description: "Fresh graphic drop featuring 240+ GSM heavyweight combed cotton.",
-        isFeatured: true,
-        isActive: true,
-        displayOrder: 1
-      },
-      {
-        id: "col-bestsellers",
-        name: "Top Selling & Cult Favorites",
-        slug: "top-selling",
-        subtitle: "Community Validated Grails",
-        description: "The highest-rated anime silhouettes in the TORIWEAR catalog.",
-        isFeatured: true,
-        isActive: true,
-        displayOrder: 2
-      },
-      {
-        id: "col-trending",
-        name: "Trending Streetwear",
-        slug: "trending",
-        subtitle: "Rising silhouettes across Tokyo & Mumbai streets",
-        description: "High velocity community picks.",
-        isFeatured: true,
-        isActive: true,
-        displayOrder: 3
-      },
-      {
-        id: "col-cyberpunk",
-        name: "Neo Tokyo & Cyberprotocol",
-        slug: "cyberpunk",
-        subtitle: "Rain-slicked neon graphics",
-        description: "Dedicated cyber aesthetic drops.",
-        isFeatured: false,
-        isActive: true,
-        displayOrder: 4
-      }
-    ];
-    collections.forEach((c) => this.fallbackCollections.set(c.id, c));
-    let loadedFromDisk = false;
-    try {
-      if (fs7.existsSync(PERSIST_FILE)) {
-        const raw = fs7.readFileSync(PERSIST_FILE, "utf-8");
-        const customList = JSON.parse(raw);
-        if (Array.isArray(customList)) {
-          customList.forEach((cp) => {
-            if (!this.deletedProductIds.has(cp.id) && !this.deletedProductIds.has(cp.catalogNumber)) {
-              this.fallbackProducts.set(cp.id, {
-                ...cp,
-                createdAt: new Date(cp.createdAt),
-                updatedAt: new Date(cp.updatedAt)
-              });
-            }
-          });
-          loadedFromDisk = true;
-          console.log(`[REPO] Loaded ${this.fallbackProducts.size} authoritative products from disk store (${PERSIST_FILE}).`);
-        }
-      }
-    } catch (err) {
-      console.warn("[REPO] Failed to load custom products from disk store:", err);
-    }
-    if (!loadedFromDisk) {
-      console.log("[REPO] Initializing first-time product catalog from seed definitions...");
-      PRODUCTS.forEach((p) => {
-        if (this.deletedProductIds.has(p.id) || this.deletedProductIds.has(p.catalogNumber)) {
-          return;
-        }
-        const isKids = p.department === "KIDS";
-        const availableSizes = p.sizes && p.sizes.length > 0 ? p.sizes : isKids ? ["2\u20133Y", "4\u20135Y", "6\u20137Y", "8\u20139Y", "10\u201311Y", "12\u201313Y"] : ["S", "M", "L", "XL", "XXL", "XXXL"];
-        const availableColors = p.colors && p.colors.length > 0 ? p.colors : [{ name: "Void Black", hex: "#0f0f14" }];
-        const variants = [];
-        let totalStock = 0;
-        availableColors.forEach((color) => {
-          availableSizes.forEach((size) => {
-            const variantStock = Math.floor(Math.random() * 20) + 12;
-            totalStock += variantStock;
-            const cleanSize = size.replace(/[^a-zA-Z0-9]/g, "");
-            const cleanColor = color.name.toLowerCase().replace(/\s+/g, "-");
-            variants.push({
-              id: `var-${p.id}-${cleanColor}-${cleanSize}`,
-              productId: p.id,
-              sku: `SKU-${p.catalogNumber || p.id}-${cleanSize}-${color.name.slice(0, 3).toUpperCase()}`,
-              size,
-              colorName: color.name,
-              colorHex: color.hex,
-              price: p.price,
-              originalPrice: p.originalPrice,
-              stock: variantStock,
-              reservedStock: 0,
-              isActive: true
-            });
-          });
-        });
-        const imageRecords = (p.images || []).map((imgUrl, imgIdx) => ({
-          id: `img-${p.id}-${imgIdx + 1}`,
-          productId: p.id,
-          url: imgUrl,
-          altText: `${p.name} - Angle ${imgIdx + 1}`,
-          displayOrder: imgIdx,
-          isPrimary: imgIdx === 0,
-          angle: imgIdx === 0 ? "FRONT" : imgIdx === 1 ? "BACK" : "DETAIL"
-        }));
-        const collectionSlugs = [];
-        if (p.isNewDrop) collectionSlugs.push("new-drop");
-        if (p.isBestseller) collectionSlugs.push("top-selling");
-        if (p.isTrending) collectionSlugs.push("trending");
-        const productRecord = {
-          id: p.id,
-          catalogNumber: p.catalogNumber || "01",
-          name: p.name,
-          slug: p.id.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-          sku: `SKU-${p.catalogNumber || p.id}`,
-          department: p.department,
-          world: p.world,
-          franchise: p.franchise,
-          universe: p.universe || p.department,
-          character: p.character,
-          fit: p.fit,
-          price: p.price,
-          originalPrice: p.originalPrice,
-          gsm: p.gsm || (isKids ? 180 : 240),
-          fabric: p.fabric || "100% Combed Heavyweight Cotton",
-          neck: p.neck || "High-Ribbed Crewneck",
-          sleeves: p.sleeves || "Drop Shoulder Half Sleeves",
-          print: p.print || "High-Density Screen Print",
-          description: p.description,
-          storyQuote: p.storyQuote,
-          drop: p.drop || "CHAPTER 01 \u2014 ORIGINALS",
-          rating: p.rating || 4.9,
-          reviewsCount: p.reviewsCount || 120,
-          images: p.images || [],
-          imageRecords,
-          features: [
-            `${p.gsm || 240} GSM Combed Cotton`,
-            "Pre-Shrunk Bio-Washed Fabric",
-            'Reinforced 1.25" Ribbed Collar',
-            "Original Proprietary Manga Artwork"
-          ],
-          colors: availableColors,
-          sizes: availableSizes,
-          isNewDrop: Boolean(p.isNewDrop ?? true),
-          isTrending: Boolean(p.isTrending),
-          isBestseller: Boolean(p.isBestseller),
-          inStock: totalStock > 0,
-          stock: totalStock,
-          licenseType: p.licenseType || "Original IP",
-          status: p.publishingStatus === "ARCHIVED" ? "ARCHIVED" : "PUBLISHED",
-          collectionSlugs,
-          variants,
-          createdAt: /* @__PURE__ */ new Date(),
-          updatedAt: /* @__PURE__ */ new Date()
-        };
-        this.fallbackProducts.set(productRecord.id, productRecord);
-      });
-      this.persistCustomProductsToFile();
-    }
-    for (const p of this.fallbackProducts.values()) {
-      const existingIds = new Set(Array.isArray(p.categoryIds) ? p.categoryIds : []);
-      if (p.categoryId) existingIds.add(p.categoryId);
-      if (existingIds.size === 0) {
-        const wNorm = String(p.world || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-        for (const cat of this.fallbackCategories.values()) {
-          const cNorm = String(cat.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-          const sNorm = String(cat.slug || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-          if (wNorm && (cNorm.includes(wNorm) || wNorm.includes(cNorm) || sNorm.includes(wNorm) || wNorm.includes(sNorm))) {
-            if (cat.department === "ALL" || cat.department === "UNISEX" || cat.department === p.department) {
-              existingIds.add(cat.id);
-            }
-          }
-        }
-        const fitLower = String(p.fit || "").toLowerCase();
-        if (fitLower.includes("oversized") && this.fallbackCategories.has("cat-oversized-tees")) {
-          existingIds.add("cat-oversized-tees");
-        }
-        if (String(p.sleeves || "").toLowerCase().includes("drop") && this.fallbackCategories.has("cat-drop-shoulder")) {
-          existingIds.add("cat-drop-shoulder");
-        }
-        if (String(p.name || "").toLowerCase().includes("hoodie") && this.fallbackCategories.has("cat-hoodies")) {
-          existingIds.add("cat-hoodies");
-        }
-      }
-      p.categoryIds = Array.from(existingIds);
-      if (!p.categoryId && p.categoryIds.length > 0) {
-        p.categoryId = p.categoryIds[0];
-      }
-    }
-    console.log(`[REPO] Initialized ProductRepository with ${this.fallbackProducts.size} products, ${this.fallbackCategories.size} categories, and ${this.fallbackCollections.size} collections.`);
-  }
-  persistCustomProductsToFile() {
-    try {
-      const allProducts = Array.from(this.fallbackProducts.values());
-      const dir = path6.dirname(PERSIST_FILE);
-      if (!fs7.existsSync(dir)) {
-        fs7.mkdirSync(dir, { recursive: true });
-      }
-      const tmp = `${PERSIST_FILE}.${process.pid}.${Date.now()}.tmp`;
-      fs7.writeFileSync(tmp, JSON.stringify(allProducts, null, 2), "utf-8");
-      fs7.renameSync(tmp, PERSIST_FILE);
-      console.log(`[REPO] Successfully persisted ${allProducts.length} products to ${PERSIST_FILE}`);
-    } catch (err) {
-      console.warn("[REPO] Failed to persist products to disk:", err);
-    }
-  }
-  normalizePrismaProduct(found, fallback) {
-    const rawImages = Array.isArray(found?.images) ? found.images : [];
-    const normalizedImages = rawImages.length > 0 ? [...rawImages].sort((a, b) => (a?.displayOrder ?? 0) - (b?.displayOrder ?? 0)).map((img) => typeof img === "string" ? img : img?.url).filter((url) => typeof url === "string" && url.trim().length > 0) : fallback?.images || [];
-    let parsedCategoryIds = fallback?.categoryIds;
-    if (typeof found?.categoryIdsJson === "string" && found.categoryIdsJson.trim()) {
-      try {
-        const arr = JSON.parse(found.categoryIdsJson);
-        if (Array.isArray(arr)) parsedCategoryIds = arr;
-      } catch {
-      }
-    }
-    return {
-      ...fallback || {},
-      ...found,
-      categoryIds: parsedCategoryIds,
-      status: found?.status || found?.publishingStatus || fallback?.status || "PUBLISHED",
-      images: normalizedImages
-    };
-  }
-  async findById(id) {
-    if (this.deletedProductIds.has(id)) return null;
-    const prisma2 = getPrismaClient();
-    if (prisma2?.product) {
-      try {
-        const found = await prisma2.product.findUnique({
-          where: { id },
-          include: { variants: true, images: true, category: true }
-        });
-        if (found) return this.normalizePrismaProduct(found, this.fallbackProducts.get(id));
-      } catch (err) {
-        console.error("[REPO] Error querying product by ID from Prisma:", err);
-      }
-    }
-    return this.fallbackProducts.get(id) || null;
-  }
-  async findBySlug(slug) {
-    if (this.deletedProductIds.has(slug)) return null;
-    const prisma2 = getPrismaClient();
-    if (prisma2?.product) {
-      try {
-        const found = await prisma2.product.findUnique({
-          where: { slug },
-          include: { variants: true, images: true, category: true }
-        });
-        if (found) return this.normalizePrismaProduct(found, this.fallbackProducts.get(found.id));
-      } catch (err) {
-        console.error("[REPO] Error querying product by slug from Prisma:", err);
-      }
-    }
-    for (const p of this.fallbackProducts.values()) {
-      if ((p.slug === slug || p.id === slug) && !this.deletedProductIds.has(p.id) && !this.deletedProductIds.has(p.catalogNumber)) {
-        return p;
-      }
-    }
-    return null;
-  }
-  async findByCatalogNumber(num) {
-    if (this.deletedProductIds.has(num)) return null;
-    for (const p of this.fallbackProducts.values()) {
-      if (p.catalogNumber === num && !this.deletedProductIds.has(p.id) && !this.deletedProductIds.has(p.catalogNumber)) {
-        return p;
-      }
-    }
-    return null;
-  }
-  async getAll(filter) {
-    let list = Array.from(this.fallbackProducts.values());
-    if (filter?.department && filter.department !== "ALL") {
-      list = list.filter((p) => p.department === filter.department);
-    }
-    if (filter?.world && filter.world !== "ALL") {
-      list = list.filter((p) => p.world.toUpperCase() === filter.world?.toUpperCase());
-    }
-    if (filter?.status && filter.status !== "ALL") {
-      list = list.filter((p) => p.status === filter.status);
-    }
-    if (filter?.categoryId || filter?.categorySlug) {
-      let targetCatId = filter.categoryId;
-      if (!targetCatId && filter.categorySlug) {
-        const cat = await this.getCategoryBySlug(filter.categorySlug);
-        targetCatId = cat?.id || filter.categorySlug;
-      }
-      if (targetCatId) {
-        list = list.filter(
-          (p) => p.categoryId === targetCatId || Array.isArray(p.categoryIds) && p.categoryIds.includes(targetCatId)
-        );
-      }
-    }
-    if (filter?.collectionSlug) {
-      list = list.filter((p) => p.collectionSlugs?.includes(filter.collectionSlug));
-    }
-    if (filter?.isBestseller !== void 0) {
-      list = list.filter((p) => p.isBestseller === filter.isBestseller);
-    }
-    if (filter?.isNewDrop !== void 0) {
-      list = list.filter((p) => p.isNewDrop === filter.isNewDrop);
-    }
-    if (filter?.isTrending !== void 0) {
-      list = list.filter((p) => p.isTrending === filter.isTrending);
-    }
-    if (filter?.search) {
-      const q = filter.search.toLowerCase().trim();
-      list = list.filter(
-        (p) => p.name.toLowerCase().includes(q) || p.catalogNumber.toLowerCase().includes(q) || `#${p.catalogNumber.toLowerCase()}`.includes(q) || p.sku && p.sku.toLowerCase().includes(q) || p.universe && p.universe.toLowerCase().includes(q) || p.franchise && p.franchise.toLowerCase().includes(q) || p.world.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || p.character && p.character.toLowerCase().includes(q)
-      );
-    }
-    return list;
-  }
-  async updateVariantStock(variantIdOrSku, newStock) {
-    for (const p of this.fallbackProducts.values()) {
-      const v = p.variants?.find((x) => x.id === variantIdOrSku || x.sku === variantIdOrSku);
-      if (v) {
-        v.stock = Math.max(0, newStock);
-        const totalStock = (p.variants || []).reduce((sum, item) => sum + (item.stock || 0), 0);
-        p.stock = totalStock;
-        p.inStock = totalStock > 0;
-        await this.save(p);
-        return p;
-      }
-    }
-    return null;
-  }
-  async save(product) {
-    product.updatedAt = /* @__PURE__ */ new Date();
-    const persistProductToDb = async (db) => {
-      await db.product.upsert({
-        where: { id: product.id },
-        create: {
-          id: product.id,
-          catalogNumber: product.catalogNumber,
-          name: product.name,
-          slug: product.slug,
-          department: product.department,
-          world: product.world,
-          franchise: product.franchise,
-          universe: product.universe,
-          fit: product.fit,
-          price: Number(product.price),
-          originalPrice: Number(product.originalPrice),
-          costPrice: product.costPrice !== void 0 ? Number(product.costPrice) : void 0,
-          gsm: Number(product.gsm || 240),
-          fabric: product.fabric,
-          neck: product.neck,
-          sleeves: product.sleeves,
-          print: product.print,
-          description: product.description,
-          storyQuote: product.storyQuote,
-          drop: product.drop,
-          isBestseller: Boolean(product.isBestseller),
-          isNewDrop: Boolean(product.isNewDrop),
-          isTrending: Boolean(product.isTrending),
-          inStock: Boolean(product.inStock),
-          rating: Number(product.rating || 5),
-          reviewsCount: Number(product.reviewsCount || 0),
-          licenseType: product.licenseType,
-          publishingStatus: product.status,
-          categoryId: product.categoryId || (Array.isArray(product.categoryIds) ? product.categoryIds[0] : null) || null,
-          categoryIdsJson: Array.isArray(product.categoryIds) ? JSON.stringify(product.categoryIds) : null
-        },
-        update: {
-          catalogNumber: product.catalogNumber,
-          name: product.name,
-          slug: product.slug,
-          department: product.department,
-          world: product.world,
-          franchise: product.franchise,
-          universe: product.universe,
-          fit: product.fit,
-          price: Number(product.price),
-          originalPrice: Number(product.originalPrice),
-          costPrice: product.costPrice !== void 0 ? Number(product.costPrice) : void 0,
-          gsm: Number(product.gsm || 240),
-          fabric: product.fabric,
-          neck: product.neck,
-          sleeves: product.sleeves,
-          print: product.print,
-          description: product.description,
-          storyQuote: product.storyQuote,
-          drop: product.drop,
-          isBestseller: Boolean(product.isBestseller),
-          isNewDrop: Boolean(product.isNewDrop),
-          isTrending: Boolean(product.isTrending),
-          inStock: Boolean(product.inStock),
-          rating: Number(product.rating || 5),
-          reviewsCount: Number(product.reviewsCount || 0),
-          licenseType: product.licenseType,
-          publishingStatus: product.status,
-          categoryId: product.categoryId || (Array.isArray(product.categoryIds) ? product.categoryIds[0] : null) || null,
-          categoryIdsJson: Array.isArray(product.categoryIds) ? JSON.stringify(product.categoryIds) : null,
-          updatedAt: /* @__PURE__ */ new Date()
-        }
-      });
-      if (Array.isArray(product.variants) && product.variants.length > 0 && db.productVariant) {
-        const defaultWeight = product.department === "KIDS" ? 200 : 340;
-        for (const v of product.variants) {
-          const variantSku = v.sku || `SKU-${v.id}`;
-          const variantWeight = v.weightGrams !== void 0 ? Number(v.weightGrams) : defaultWeight;
-          await db.productVariant.upsert({
-            where: { sku: variantSku },
-            create: {
-              id: v.id,
-              productId: product.id,
-              sku: variantSku,
-              size: v.size,
-              colorName: v.colorName || "Void Black",
-              colorHex: v.colorHex || "#0a0a0c",
-              price: Number(v.price),
-              originalPrice: Number(v.originalPrice || product.originalPrice),
-              stock: Number(v.stock || 0),
-              reservedStock: Number(v.reservedStock || 0),
-              weightGrams: variantWeight,
-              barcode: v.barcode ?? null,
-              isActive: v.isActive !== false
-            },
-            update: {
-              sku: v.sku || `SKU-${v.id}`,
-              size: v.size,
-              colorName: v.colorName || "Void Black",
-              colorHex: v.colorHex || "#0a0a0c",
-              price: Number(v.price),
-              originalPrice: Number(product.originalPrice || v.originalPrice),
-              stock: Number(v.stock || 0),
-              reservedStock: Number(v.reservedStock || 0),
-              weightGrams: variantWeight,
-              barcode: v.barcode ?? null,
-              isActive: v.isActive !== false
-            }
-          });
-        }
-      }
-      if (db.productImage && Array.isArray(product.images)) {
-        const validImgs = product.images.filter((url) => typeof url === "string" && url.trim().length > 0);
-        await db.productImage.deleteMany({ where: { productId: product.id } });
-        if (validImgs.length > 0) {
-          await db.productImage.createMany({
-            data: validImgs.map((url, idx) => ({
-              productId: product.id,
-              url,
-              displayOrder: idx,
-              isPrimary: idx === 0,
-              angle: idx === 0 ? "FRONT" : "DETAIL"
-            }))
-          });
-        }
-      }
-    };
-    await mediaWriteCoordinator.executeCoordinatedWrite({
-      payload: { images: product.images, variants: product.variants },
-      executeInTx: async (tx, verifiedKeys) => {
-        if (tx?.product) {
-          await persistProductToDb(tx);
-          return;
-        }
-        const prisma2 = getPrismaClient();
-        if (prisma2?.product) {
-          if (verifiedKeys.length > 0) {
-            await persistProductToDb(prisma2);
-          } else {
-            try {
-              await persistProductToDb(prisma2);
-            } catch (err) {
-              console.error("[REPO] Error persisting non-media product update to MySQL Prisma:", err);
-            }
-          }
-        }
-      }
-    });
-    if (this.deletedProductIds.has(product.id) || this.deletedProductIds.has(product.catalogNumber)) {
-      this.deletedProductIds.delete(product.id);
-      this.deletedProductIds.delete(product.catalogNumber);
-      this.persistTombstones();
-    }
-    this.fallbackProducts.set(product.id, product);
-    this.persistCustomProductsToFile();
-    const verified = this.fallbackProducts.get(product.id);
-    if (!verified) {
-      throw new Error(`[REPO] Critical: Failed to verify product persistence for ${product.id}`);
-    }
-    console.log(`[REPO] Saved product ${product.id} ("${product.name}") with status=${product.status}. Persisted count=${this.fallbackProducts.size}`);
-    return product;
-  }
-  async archive(id) {
-    const product = await this.findById(id);
-    if (!product) return null;
-    product.status = "ARCHIVED";
-    return this.save(product);
-  }
-  async restore(id) {
-    const product = await this.findById(id);
-    if (!product) return null;
-    product.status = "PUBLISHED";
-    return this.save(product);
-  }
-  async updateRatingStats(productId, rating, reviewsCount) {
-    const product = await this.findById(productId);
-    if (!product) return null;
-    product.rating = Math.round(Number(rating || 0) * 10) / 10;
-    product.reviewsCount = Math.max(0, Math.round(Number(reviewsCount || 0)));
-    product.updatedAt = /* @__PURE__ */ new Date();
-    this.fallbackProducts.set(product.id, product);
-    this.persistCustomProductsToFile();
-    const prisma2 = getPrismaClient();
-    if (prisma2?.product) {
-      try {
-        await prisma2.product.updateMany({
-          where: { id: product.id },
-          data: {
-            rating: product.rating,
-            reviewsCount: product.reviewsCount
-          }
-        });
-      } catch (err) {
-        console.warn("[REPO] Prisma updateRatingStats warning:", err);
-      }
-    }
-    return product;
-  }
-  async delete(id) {
-    let target = this.fallbackProducts.get(id);
-    if (!target) {
-      for (const p of this.fallbackProducts.values()) {
-        if (p.catalogNumber === id || p.slug === id) {
-          target = p;
-          break;
-        }
-      }
-    }
-    const productId = target ? target.id : id;
-    const catalogNum = target ? target.catalogNumber : id;
-    this.deletedProductIds.add(productId);
-    if (catalogNum) this.deletedProductIds.add(catalogNum);
-    this.persistTombstones();
-    const existed = this.fallbackProducts.delete(productId) || (target ? this.fallbackProducts.delete(target.id) : false);
-    const prisma2 = getPrismaClient();
-    if (prisma2?.product) {
-      try {
-        await prisma2.productVariant.deleteMany({ where: { productId } });
-        await prisma2.productImage?.deleteMany?.({ where: { productId } });
-        await prisma2.product.deleteMany({
-          where: {
-            OR: [{ id: productId }, { catalogNumber: catalogNum }]
-          }
-        });
-      } catch (err) {
-        console.warn(`[REPO] Prisma delete error for ${productId}:`, err);
-      }
-    }
-    this.persistCustomProductsToFile();
-    const stillInStore = this.fallbackProducts.has(productId);
-    console.log(`[REPO] DELETE product ${productId} (catalog=${catalogNum}). Existed: ${existed}, Absent: ${!stillInStore}, Remaining: ${this.fallbackProducts.size}`);
-    return true;
-  }
-  async clearAll() {
-    for (const [id, prod] of this.fallbackProducts.entries()) {
-      this.deletedProductIds.add(id);
-      if (prod.catalogNumber) this.deletedProductIds.add(prod.catalogNumber);
-    }
-    this.fallbackProducts.clear();
-    const prisma2 = getPrismaClient();
-    if (prisma2?.product) {
-      try {
-        await prisma2.productVariant?.deleteMany?.({});
-        await prisma2.productImage?.deleteMany?.({});
-        await prisma2.product.deleteMany({});
-      } catch (err) {
-        console.warn("[REPO] Prisma clearAll error:", err);
-      }
-    }
-    this.persistTombstones();
-    this.persistCustomProductsToFile();
-    console.log("[REPO] All products cleared from repository and disk store.");
-    return true;
-  }
-  /**
-   * Remove deleted variants/SKUs from products; if a product has no remaining variants,
-   * delete the parent product cleanly and record its tombstone.
-   */
-  async removeVariants(targetIds) {
-    const removedProductIds = [];
-    const modifiedProductIds = [];
-    if (!Array.isArray(targetIds) || targetIds.length === 0) {
-      return { removedProductIds, modifiedProductIds };
-    }
-    const targetSet = new Set(targetIds.filter((x) => Boolean(x) && x !== "unlinked"));
-    if (targetSet.size === 0) {
-      return { removedProductIds, modifiedProductIds };
-    }
-    let changed = false;
-    const prisma2 = getPrismaClient();
-    for (const [prodId, prod] of Array.from(this.fallbackProducts.entries())) {
-      if (targetSet.has(prodId) || prod.catalogNumber && targetSet.has(prod.catalogNumber)) {
-        this.deletedProductIds.add(prod.id);
-        if (prod.catalogNumber) this.deletedProductIds.add(prod.catalogNumber);
-        this.fallbackProducts.delete(prodId);
-        removedProductIds.push(prodId);
-        changed = true;
-        if (prisma2?.product) {
-          try {
-            await prisma2.productVariant?.deleteMany?.({ where: { productId: prod.id } });
-            await prisma2.productImage?.deleteMany?.({ where: { productId: prod.id } });
-            await prisma2.product.deleteMany({ where: { id: prod.id } });
-          } catch {
-          }
-        }
-        continue;
-      }
-      if (!Array.isArray(prod.variants) || prod.variants.length === 0) continue;
-      const matchedVariants = prod.variants.filter(
-        (v) => targetSet.has(v.id) || targetSet.has(`inv-${v.id}`) || v.sku && targetSet.has(v.sku)
-      );
-      if (matchedVariants.length === 0) continue;
-      const remainingVariants = prod.variants.filter((v) => !matchedVariants.includes(v));
-      if (remainingVariants.length === 0) {
-        this.deletedProductIds.add(prod.id);
-        if (prod.catalogNumber) this.deletedProductIds.add(prod.catalogNumber);
-        this.fallbackProducts.delete(prodId);
-        removedProductIds.push(prodId);
-        if (prisma2?.product) {
-          try {
-            await prisma2.productVariant?.deleteMany?.({ where: { productId: prod.id } });
-            await prisma2.productImage?.deleteMany?.({ where: { productId: prod.id } });
-            await prisma2.product.deleteMany({ where: { id: prod.id } });
-          } catch {
-          }
-        }
-      } else {
-        const totalStock = remainingVariants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0);
-        prod.variants = remainingVariants;
-        prod.stock = totalStock;
-        prod.inStock = totalStock > 0;
-        prod.updatedAt = /* @__PURE__ */ new Date();
-        this.fallbackProducts.set(prodId, prod);
-        modifiedProductIds.push(prodId);
-        if (prisma2?.productVariant) {
-          try {
-            await prisma2.productVariant.deleteMany({
-              where: {
-                id: { in: matchedVariants.map((v) => v.id) }
-              }
-            });
-            await prisma2.product.updateMany({
-              where: { id: prod.id },
-              data: { stock: totalStock, inStock: totalStock > 0, updatedAt: /* @__PURE__ */ new Date() }
-            });
-          } catch {
-          }
-        }
-      }
-      changed = true;
-    }
-    if (changed) {
-      if (removedProductIds.length > 0) {
-        this.persistTombstones();
-      }
-      this.persistCustomProductsToFile();
-    }
-    return { removedProductIds, modifiedProductIds };
-  }
-  // Categories
-  async getCategories(department, includeDisabled = false) {
-    const counts = /* @__PURE__ */ new Map();
-    for (const p of this.fallbackProducts.values()) {
-      if (p.status !== "PUBLISHED") continue;
-      const ids = new Set(Array.isArray(p.categoryIds) ? p.categoryIds : []);
-      if (p.categoryId) ids.add(p.categoryId);
-      ids.forEach((cid) => counts.set(cid, (counts.get(cid) || 0) + 1));
-    }
-    let list = Array.from(this.fallbackCategories.values()).map((c) => {
-      const enabled = c.isEnabled !== void 0 ? Boolean(c.isEnabled) : c.isActive !== false;
-      return {
-        ...c,
-        isActive: enabled,
-        isEnabled: enabled,
-        productCount: counts.get(c.id) || 0
-      };
-    });
-    if (!includeDisabled) {
-      list = list.filter((c) => c.isActive);
-    }
-    if (department && department !== "ALL") {
-      const deptUpper = department.toUpperCase();
-      list = list.filter((c) => c.department === deptUpper || c.department === "UNISEX" || c.department === "ALL");
-    }
-    return list.sort((a, b) => a.displayOrder - b.displayOrder);
-  }
-  async getCategoryById(id) {
-    return this.fallbackCategories.get(id) || null;
-  }
-  async getCategoryBySlug(slug) {
-    const clean = slug.toLowerCase().trim();
-    for (const c of this.fallbackCategories.values()) {
-      if (c.slug.toLowerCase() === clean) return c;
-    }
-    return null;
-  }
-  async saveCategory(cat) {
-    const active = cat.isEnabled !== void 0 ? Boolean(cat.isEnabled) : cat.isActive !== false;
-    const cleanSlug = (cat.slug || cat.name).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `category-${Date.now()}`;
-    const normalized = {
-      ...cat,
-      slug: cleanSlug,
-      department: ["ALL", "MEN", "KIDS", "UNISEX"].includes(String(cat.department || "").toUpperCase()) ? String(cat.department).toUpperCase() : "MEN",
-      parentId: cat.parentId || null,
-      isActive: active,
-      isEnabled: active,
-      showInNav: cat.showInNav !== false,
-      displayOrder: Number.isFinite(Number(cat.displayOrder)) ? Number(cat.displayOrder) : 99
-    };
-    const upsertCategoryToDb = async (db) => {
-      await db.category.upsert({
-        where: { id: normalized.id },
-        create: {
-          id: normalized.id,
-          name: normalized.name,
-          slug: normalized.slug,
-          department: normalized.department,
-          parentId: normalized.parentId || null,
-          description: normalized.description || null,
-          image: normalized.image || null,
-          bannerImage: normalized.bannerImage || null,
-          seoTitle: normalized.seoTitle || null,
-          seoDescription: normalized.seoDescription || null,
-          displayOrder: normalized.displayOrder,
-          isActive: normalized.isActive,
-          showInNav: normalized.showInNav !== false
-        },
-        update: {
-          name: normalized.name,
-          slug: normalized.slug,
-          department: normalized.department,
-          parentId: normalized.parentId || null,
-          description: normalized.description || null,
-          image: normalized.image || null,
-          bannerImage: normalized.bannerImage || null,
-          seoTitle: normalized.seoTitle || null,
-          seoDescription: normalized.seoDescription || null,
-          displayOrder: normalized.displayOrder,
-          isActive: normalized.isActive,
-          showInNav: normalized.showInNav !== false
-        }
-      });
-    };
-    await mediaWriteCoordinator.executeCoordinatedWrite({
-      payload: { image: normalized.image, bannerImage: normalized.bannerImage },
-      executeInTx: async (tx, verifiedKeys) => {
-        if (tx?.category) {
-          await upsertCategoryToDb(tx);
-          return;
-        }
-        const prisma2 = getPrismaClient();
-        if (prisma2?.category) {
-          if (verifiedKeys.length > 0) {
-            await upsertCategoryToDb(prisma2);
-          } else {
-            try {
-              await upsertCategoryToDb(prisma2);
-            } catch (err) {
-              console.warn("[REPO] Prisma saveCategory note:", err?.message || err);
-            }
-          }
-        }
-      }
-    });
-    this.fallbackCategories.set(normalized.id, normalized);
-    this.persistCategoriesToDisk();
-    return normalized;
-  }
-  async assignProductsToCategory(categoryId, productIds) {
-    const targetSet = new Set(productIds.filter(Boolean));
-    let changed = false;
-    let assignedCount = 0;
-    for (const product of this.fallbackProducts.values()) {
-      const currentSet = new Set(Array.isArray(product.categoryIds) ? product.categoryIds : []);
-      if (product.categoryId) currentSet.add(product.categoryId);
-      const had = currentSet.has(categoryId);
-      const shouldHave = targetSet.has(product.id);
-      if (shouldHave) assignedCount++;
-      if (had !== shouldHave) {
-        if (shouldHave) {
-          currentSet.add(categoryId);
-        } else {
-          currentSet.delete(categoryId);
-        }
-        const nextArr = Array.from(currentSet);
-        product.categoryIds = nextArr;
-        if (product.categoryId === categoryId && !shouldHave) {
-          product.categoryId = nextArr[0];
-        } else if (!product.categoryId && shouldHave) {
-          product.categoryId = categoryId;
-        }
-        product.updatedAt = /* @__PURE__ */ new Date();
-        this.fallbackProducts.set(product.id, product);
-        changed = true;
-      }
-    }
-    if (changed) {
-      this.persistCustomProductsToFile();
-    }
-    return { assignedCount };
-  }
-  async deleteCategory(id) {
-    const existed = this.fallbackCategories.delete(id);
-    if (!existed) return { deleted: false, unlinkedProducts: 0 };
-    for (const c of this.fallbackCategories.values()) {
-      if (c.parentId === id) {
-        c.parentId = null;
-        this.fallbackCategories.set(c.id, c);
-      }
-    }
-    this.persistCategoriesToDisk();
-    let unlinkedProducts = 0;
-    for (const p of this.fallbackProducts.values()) {
-      let touched = false;
-      if (Array.isArray(p.categoryIds) && p.categoryIds.includes(id)) {
-        p.categoryIds = p.categoryIds.filter((cid) => cid !== id);
-        touched = true;
-      }
-      if (p.categoryId === id) {
-        p.categoryId = p.categoryIds?.[0];
-        touched = true;
-      }
-      if (touched) {
-        unlinkedProducts++;
-        p.updatedAt = /* @__PURE__ */ new Date();
-        this.fallbackProducts.set(p.id, p);
-      }
-    }
-    if (unlinkedProducts > 0) {
-      this.persistCustomProductsToFile();
-    }
-    const prisma2 = getPrismaClient();
-    if (prisma2?.category) {
-      try {
-        await prisma2.product.updateMany({ where: { categoryId: id }, data: { categoryId: null } });
-        await prisma2.category.deleteMany({ where: { id } });
-      } catch (err) {
-        console.warn("[REPO] Prisma deleteCategory note:", err?.message || err);
-      }
-    }
-    return { deleted: true, unlinkedProducts };
-  }
-  async archiveCategory(id) {
-    const cat = this.fallbackCategories.get(id);
-    if (!cat) return false;
-    cat.isActive = false;
-    cat.isEnabled = false;
-    await this.saveCategory(cat);
-    return true;
-  }
-  // Collections
-  async getCollections() {
-    return Array.from(this.fallbackCollections.values()).sort((a, b) => a.displayOrder - b.displayOrder);
-  }
-  async getCollectionBySlug(slug) {
-    for (const c of this.fallbackCollections.values()) {
-      if (c.slug === slug || c.id === slug) return c;
-    }
-    return null;
-  }
-  // Variants
-  async getVariants(productId) {
-    const p = await this.findById(productId);
-    return p?.variants || [];
-  }
-  async getVariantById(variantIdOrSku) {
-    for (const p of this.fallbackProducts.values()) {
-      const found = p.variants?.find((v) => v.id === variantIdOrSku || v.sku === variantIdOrSku);
-      if (found) return found;
-    }
-    const prisma2 = getPrismaClient();
-    if (prisma2?.productVariant) {
-      try {
-        const found = await prisma2.productVariant.findFirst({
-          where: { OR: [{ id: variantIdOrSku }, { sku: variantIdOrSku }] }
-        });
-        if (found) return found;
-      } catch {
-      }
-    }
-    return null;
-  }
-  async saveVariant(productId, variant) {
-    const p = await this.findById(productId);
-    if (!p) return null;
-    if (!p.variants) p.variants = [];
-    const idx = p.variants.findIndex((v) => v.id === variant.id);
-    if (idx >= 0) {
-      p.variants[idx] = variant;
-    } else {
-      p.variants.push(variant);
-    }
-    await this.save(p);
-    return variant;
-  }
-  async archiveVariant(variantId) {
-    for (const p of this.fallbackProducts.values()) {
-      const v = p.variants?.find((x) => x.id === variantId);
-      if (v) {
-        v.isActive = false;
-        await this.save(p);
-        return true;
-      }
-    }
-    return false;
-  }
-  // Images
-  async getImages(productId) {
-    const p = await this.findById(productId);
-    return p?.imageRecords || [];
-  }
-  async addImage(productId, image) {
-    const p = await this.findById(productId);
-    if (!p) return null;
-    if (!p.imageRecords) p.imageRecords = [];
-    p.imageRecords.push(image);
-    if (!p.images.includes(image.url)) {
-      p.images.push(image.url);
-    }
-    await this.save(p);
-    return image;
-  }
-};
-var productRepository = new ProductRepository();
+// server/internalPlatformRouter.ts
+init_productRepository();
 
 // server/services/userService.ts
 import crypto6 from "crypto";
@@ -12651,12 +16011,12 @@ platformRouter.put("/communication/meetings/:id/status", (req, res) => {
 // server/routes/apiRouter.ts
 init_prisma();
 import { Router as Router2 } from "express";
-import crypto15 from "crypto";
-import path20 from "path";
-import fs21 from "fs";
+import crypto20 from "crypto";
+import path22 from "path";
+import fs23 from "fs";
 
 // server/services/orderService.ts
-import crypto8 from "crypto";
+import crypto13 from "crypto";
 
 // server/repositories/orderRepository.ts
 init_prisma();
@@ -12666,6 +16026,393 @@ init_mediaCoordination();
 import fs8 from "fs";
 import path7 from "path";
 import crypto7 from "crypto";
+
+// server/services/customPrintConfig.ts
+import sharp from "sharp";
+var MAX_CUSTOM_PNG_BYTES = 15 * 1024 * 1024;
+var MAX_CUSTOM_PNG_DIMENSION = 6e3;
+var MIN_CUSTOM_PNG_DIMENSION = 64;
+var CUSTOM_PRINT_TIERS = {
+  "custom-tee-oversized-240": {
+    productId: "custom-tee-oversized-240",
+    name: "Custom Print \xB7 240 GSM Oversized Tee",
+    fitStyle: "Oversized 240 GSM",
+    gsm: 240,
+    gsmLabel: "240 GSM French Terry",
+    unitPrice: 1499,
+    department: "MEN",
+    world: "custom",
+    category: "Custom Prints",
+    skuPrefix: "TORI-CUST-OV240",
+    allowedSizes: ["XS", "S", "M", "L", "XL", "XXL"],
+    description: "Heavyweight 240 GSM dropped-shoulder blank custom printed with your uploaded PNG artwork.",
+    enabled: true
+  },
+  "custom-tee-regular-200": {
+    productId: "custom-tee-regular-200",
+    name: "Custom Print \xB7 200 GSM Classic Crew Tee",
+    fitStyle: "Classic Crew 200 GSM",
+    gsm: 200,
+    gsmLabel: "200 GSM Combed Cotton",
+    unitPrice: 1299,
+    department: "MEN",
+    world: "custom",
+    category: "Custom Prints",
+    skuPrefix: "TORI-CUST-RG200",
+    allowedSizes: ["XS", "S", "M", "L", "XL", "XXL"],
+    description: "Structured 200 GSM regular-fit combed cotton tee printed with your custom PNG graphic.",
+    enabled: true
+  },
+  "custom-tee-kids-180": {
+    productId: "custom-tee-kids-180",
+    name: "Custom Print \xB7 180 GSM Kids Soft Tee",
+    fitStyle: "Kids Soft 180 GSM",
+    gsm: 180,
+    gsmLabel: "180 GSM Bio-Washed",
+    unitPrice: 999,
+    department: "KIDS",
+    world: "custom",
+    category: "Custom Prints",
+    skuPrefix: "TORI-CUST-KD180",
+    allowedSizes: ["4Y", "6Y", "8Y", "10Y", "12Y", "14Y"],
+    description: "Ultra-soft bio-washed 180 GSM kids tee custom printed with your uploaded PNG design.",
+    enabled: true
+  }
+};
+var CUSTOM_PRINT_PLACEMENTS = [
+  "Front Oversized",
+  "Left Chest",
+  "Back Oversized",
+  "Center Chest"
+];
+var CUSTOM_PRINT_COLORS = [
+  { name: "Void Black", hex: "#111115", teeFill: "#18181f", teeStroke: "#30313d", enabled: true },
+  { name: "Chalk White", hex: "#F5F4F0", teeFill: "#f1f0eb", teeStroke: "#d4d4d8", enabled: true },
+  { name: "Ash Slate", hex: "#3B3D47", teeFill: "#3b3d47", teeStroke: "#525563", enabled: true },
+  { name: "Crimson Oxide", hex: "#6E1418", teeFill: "#66161a", teeStroke: "#8d2429", enabled: true }
+];
+var DEFAULT_CUSTOM_PRINT_SIZES = [
+  { id: "a4", name: "A4", dimensions: "8.3 \xD7 11.7 in", price: 200, previewScale: 0.65, enabled: true },
+  { id: "a3", name: "A3", dimensions: "11.7 \xD7 16.5 in", price: 400, previewScale: 0.85, enabled: true },
+  { id: "a2", name: "A2", dimensions: "16.5 \xD7 23.4 in", price: 500, previewScale: 1, enabled: true }
+];
+var DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG = {
+  tiers: Object.values(CUSTOM_PRINT_TIERS).map((t) => ({ ...t, allowedSizes: [...t.allowedSizes] })),
+  colors: CUSTOM_PRINT_COLORS.map((c) => ({ ...c })),
+  placements: [...CUSTOM_PRINT_PLACEMENTS],
+  printSizes: DEFAULT_CUSTOM_PRINT_SIZES.map((s) => ({ ...s })),
+  showcaseEnabled: true,
+  gallerySubmissions: []
+};
+function sanitizeHexColor(raw, fallback = "#111115") {
+  const clean = String(raw || "").trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
+    const r = clean[1];
+    const g = clean[2];
+    const b = clean[3];
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return fallback;
+}
+function adjustHexShade(hex, delta) {
+  const clean = sanitizeHexColor(hex, "#111115").slice(1);
+  const r = Math.max(0, Math.min(255, parseInt(clean.slice(0, 2), 16) + delta));
+  const g = Math.max(0, Math.min(255, parseInt(clean.slice(2, 4), 16) + delta));
+  const b = Math.max(0, Math.min(255, parseInt(clean.slice(4, 6), 16) + delta));
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`.toUpperCase();
+}
+function normalizeCustomPrintStudioConfig(raw) {
+  const rawTiers = Array.isArray(raw?.tiers) && raw.tiers.length > 0 ? raw.tiers : DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.tiers;
+  const seenTierIds = /* @__PURE__ */ new Set();
+  const tiers = [];
+  for (let i = 0; i < rawTiers.length; i++) {
+    const t = rawTiers[i];
+    const rawId = String(t?.productId || `custom-tee-tier-${i + 1}`).trim().toLowerCase().replace(/[^a-z0-9-_]/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
+    const productId = rawId.startsWith("custom-tee-") ? rawId : `custom-tee-${rawId || `tier-${i + 1}`}`;
+    if (!productId || seenTierIds.has(productId)) continue;
+    seenTierIds.add(productId);
+    const baseline = CUSTOM_PRINT_TIERS[productId];
+    const parsedSizes = Array.isArray(t?.allowedSizes) ? t.allowedSizes.map((s) => String(s || "").trim()).filter(Boolean) : baseline?.allowedSizes || ["S", "M", "L", "XL"];
+    const parsedGsm = Math.max(120, Math.min(450, Math.round(Number(t?.gsm || baseline?.gsm || 220))));
+    const rawPriceNum = t?.unitPrice !== void 0 && t?.unitPrice !== null && String(t.unitPrice).trim() !== "" ? Number(t.unitPrice) : baseline?.unitPrice ?? 1299;
+    const parsedPrice = Number.isFinite(rawPriceNum) ? Math.max(0, Math.min(999999, Math.round(rawPriceNum))) : baseline?.unitPrice ?? 1299;
+    const dept = String(t?.department || baseline?.department || "MEN").toUpperCase() === "KIDS" ? "KIDS" : "MEN";
+    tiers.push({
+      productId,
+      name: String(t?.name || baseline?.name || `Custom Print \xB7 ${parsedGsm} GSM Tee`).trim().slice(0, 120),
+      fitStyle: String(t?.fitStyle || baseline?.fitStyle || `${parsedGsm} GSM Fit`).trim().slice(0, 80),
+      gsm: parsedGsm,
+      gsmLabel: String(t?.gsmLabel || baseline?.gsmLabel || `${parsedGsm} GSM Cotton`).trim().slice(0, 80),
+      unitPrice: parsedPrice,
+      department: dept,
+      world: "custom",
+      category: "Custom Prints",
+      skuPrefix: String(t?.skuPrefix || baseline?.skuPrefix || `TORI-CUST-${i + 1}`).trim().toUpperCase().slice(0, 24),
+      allowedSizes: parsedSizes.length > 0 ? Array.from(new Set(parsedSizes)) : ["M", "L", "XL"],
+      description: String(t?.description || baseline?.description || "Custom printed blank tee with your PNG artwork.").trim().slice(0, 300),
+      enabled: t?.enabled !== false
+    });
+  }
+  const rawColors = Array.isArray(raw?.colors) && raw.colors.length > 0 ? raw.colors : DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.colors;
+  const seenColorNames = /* @__PURE__ */ new Set();
+  const colors = [];
+  for (const c of rawColors) {
+    const name = String(c?.name || "").trim().slice(0, 48);
+    if (!name || seenColorNames.has(name.toLowerCase())) continue;
+    seenColorNames.add(name.toLowerCase());
+    const hex = sanitizeHexColor(c?.hex, "#111115");
+    const isLight = parseInt(hex.slice(1, 3), 16) * 0.299 + parseInt(hex.slice(3, 5), 16) * 0.587 + parseInt(hex.slice(5, 7), 16) * 0.114 > 175;
+    colors.push({
+      name,
+      hex,
+      teeFill: sanitizeHexColor(c?.teeFill, hex),
+      teeStroke: sanitizeHexColor(c?.teeStroke, adjustHexShade(hex, isLight ? -28 : 26)),
+      enabled: c?.enabled !== false
+    });
+  }
+  const rawPlacements = Array.isArray(raw?.placements) && raw.placements.length > 0 ? raw.placements : [...CUSTOM_PRINT_PLACEMENTS];
+  const placements = Array.from(
+    new Set(
+      rawPlacements.map((p) => String(p || "").trim().slice(0, 48)).filter(Boolean)
+    )
+  );
+  const rawPrintSizes = Array.isArray(raw?.printSizes) && raw.printSizes.length > 0 ? raw.printSizes : DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.printSizes;
+  const seenPrintSizeKeys = /* @__PURE__ */ new Set();
+  const printSizes = [];
+  for (let i = 0; i < rawPrintSizes.length; i++) {
+    const s = rawPrintSizes[i];
+    const name = String(s?.name || "").trim().slice(0, 48);
+    if (!name || seenPrintSizeKeys.has(name.toLowerCase())) continue;
+    seenPrintSizeKeys.add(name.toLowerCase());
+    const id = String(s?.id || name).trim().toLowerCase().replace(/[^a-z0-9-_]/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "") || `size-${i + 1}`;
+    const rawPriceNum = s?.price !== void 0 && s?.price !== null && String(s.price).trim() !== "" ? Number(s.price) : 0;
+    const parsedSizePrice = Number.isFinite(rawPriceNum) ? Math.max(0, Math.min(999999, Math.round(rawPriceNum))) : 0;
+    const rawScale = Number(s?.previewScale);
+    const previewScale = Number.isFinite(rawScale) ? Math.max(0.35, Math.min(1.15, Number(rawScale.toFixed(2)))) : 0.85;
+    printSizes.push({
+      id,
+      name,
+      dimensions: String(s?.dimensions || "").trim().slice(0, 48),
+      price: parsedSizePrice,
+      previewScale,
+      enabled: s?.enabled !== false
+    });
+  }
+  const validStatuses = /* @__PURE__ */ new Set(["PENDING_REVIEW", "APPROVED", "FEATURED", "HIDDEN"]);
+  const rawGallery = Array.isArray(raw?.gallerySubmissions) ? raw.gallerySubmissions : [];
+  const seenGalleryIds = /* @__PURE__ */ new Set();
+  const gallerySubmissions = [];
+  for (const g of rawGallery) {
+    const id = String(g?.id || "").trim();
+    const designUrl = String(g?.designUrl || "").trim();
+    if (!id || seenGalleryIds.has(id) || !isValidCustomDesignUrl(designUrl)) continue;
+    seenGalleryIds.add(id);
+    const statusRaw = String(g?.status || "PENDING_REVIEW").toUpperCase();
+    gallerySubmissions.push({
+      id,
+      orderId: g?.orderId ? String(g.orderId) : void 0,
+      orderNumber: g?.orderNumber ? String(g.orderNumber) : void 0,
+      designUrl,
+      filename: g?.filename ? String(g.filename).slice(0, 120) : void 0,
+      title: String(g?.title || g?.filename || "Custom Print Submission").trim().slice(0, 120),
+      customerDisplayName: String(g?.customerDisplayName || "TORI Creator").trim().slice(0, 80),
+      customerEmail: g?.customerEmail ? String(g.customerEmail).trim().slice(0, 120) : void 0,
+      fitStyle: g?.fitStyle ? String(g.fitStyle).trim().slice(0, 80) : void 0,
+      color: g?.color ? String(g.color).trim().slice(0, 48) : void 0,
+      placement: g?.placement ? String(g.placement).trim().slice(0, 48) : void 0,
+      printSize: g?.printSize ? String(g.printSize).trim().slice(0, 64) : void 0,
+      size: g?.size ? String(g.size).trim().slice(0, 20) : void 0,
+      notes: g?.notes ? String(g.notes).trim().slice(0, 500) : void 0,
+      status: validStatuses.has(statusRaw) ? statusRaw : "PENDING_REVIEW",
+      curatedByAdmin: Boolean(g?.curatedByAdmin),
+      createdAt: String(g?.createdAt || (/* @__PURE__ */ new Date()).toISOString()),
+      updatedAt: String(g?.updatedAt || (/* @__PURE__ */ new Date()).toISOString())
+    });
+  }
+  return {
+    tiers: tiers.length > 0 ? tiers : DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.tiers.map((t) => ({ ...t })),
+    colors: colors.length > 0 ? colors : DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.colors.map((c) => ({ ...c })),
+    placements: placements.length > 0 ? placements : [...CUSTOM_PRINT_PLACEMENTS],
+    printSizes: printSizes.length > 0 ? printSizes : DEFAULT_CUSTOM_PRINT_SIZES.map((s) => ({ ...s })),
+    showcaseEnabled: raw?.showcaseEnabled !== void 0 ? Boolean(raw.showcaseEnabled) : true,
+    gallerySubmissions
+  };
+}
+function isCustomPrintProductId(productId, studioConfig) {
+  if (!productId) return false;
+  const clean = productId.trim();
+  if (Object.prototype.hasOwnProperty.call(CUSTOM_PRINT_TIERS, clean)) return true;
+  if (clean.startsWith("custom-tee-")) return true;
+  if (studioConfig?.tiers?.some((t) => t.productId === clean)) return true;
+  return false;
+}
+function getCustomPrintTier(productId, studioConfig) {
+  const key = String(productId || "").trim();
+  if (studioConfig?.tiers) {
+    const match = studioConfig.tiers.find((t) => t.productId === key);
+    if (match) return match;
+  }
+  return CUSTOM_PRINT_TIERS[key] || null;
+}
+function normalizeCustomPlacement(raw, studioConfig) {
+  const cleaned = String(raw || "").trim();
+  const pool = studioConfig?.placements && studioConfig.placements.length > 0 ? studioConfig.placements : [...CUSTOM_PRINT_PLACEMENTS];
+  const match = pool.find((p) => p.toLowerCase() === cleaned.toLowerCase());
+  return match || pool[0] || "Front Oversized";
+}
+function normalizeCustomColor(raw, studioConfig) {
+  const cleaned = String(raw || "").trim();
+  const pool = studioConfig?.colors && studioConfig.colors.length > 0 ? studioConfig.colors.filter((c) => c.enabled !== false) : CUSTOM_PRINT_COLORS;
+  const activePool = pool.length > 0 ? pool : CUSTOM_PRINT_COLORS;
+  const match = activePool.find((c) => c.name.toLowerCase() === cleaned.toLowerCase());
+  return match ? match.name : activePool[0].name;
+}
+function resolveCustomPrintSize(raw, studioConfig) {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned) return null;
+  const pool = studioConfig?.printSizes && studioConfig.printSizes.length > 0 ? studioConfig.printSizes.filter((s) => s.enabled !== false) : [...DEFAULT_CUSTOM_PRINT_SIZES];
+  const activePool = pool.length > 0 ? pool : [...DEFAULT_CUSTOM_PRINT_SIZES];
+  const lower = cleaned.toLowerCase();
+  const match = activePool.find(
+    (s) => s.id.toLowerCase() === lower || s.name.toLowerCase() === lower || lower.startsWith(`${s.name.toLowerCase()} (`)
+  );
+  return match || activePool[0] || null;
+}
+function buildMergedCustomDesignSubmissions(studioConfig, orders) {
+  const moderatedById = /* @__PURE__ */ new Map();
+  for (const g of studioConfig.gallerySubmissions || []) {
+    moderatedById.set(g.id, g);
+  }
+  const mergedMap = /* @__PURE__ */ new Map();
+  for (const ord of orders || []) {
+    const ordCreatedIso = ord.createdAt ? new Date(ord.createdAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+    (ord.items || []).forEach((it, idx) => {
+      const hasUrl = it?.customDesignUrl && isValidCustomDesignUrl(it.customDesignUrl);
+      if (!it?.isCustomDesign && !hasUrl) return;
+      if (!hasUrl) return;
+      const subId = `ordsub_${ord.id}_${it.id || idx + 1}`;
+      const existingMod = moderatedById.get(subId);
+      const rawCustomerName = String(ord.customerName || "Customer").trim();
+      const displayFallback = rawCustomerName.split(/\s+/)[0] || "Creator";
+      mergedMap.set(subId, {
+        id: subId,
+        orderId: ord.id,
+        orderNumber: ord.orderNumber || ord.id,
+        designUrl: it.customDesignUrl,
+        filename: it.customDesignFilename || existingMod?.filename || "custom-design.png",
+        title: existingMod?.title || it.customDesignFilename?.replace(/\.png$/i, "").replace(/[_-]+/g, " ") || it.productName || "Custom PNG Print",
+        customerDisplayName: existingMod?.customerDisplayName || displayFallback,
+        customerEmail: existingMod?.customerEmail || ord.customerEmail,
+        fitStyle: existingMod?.fitStyle || it.customFitStyle || it.productName,
+        color: existingMod?.color || it.color,
+        placement: existingMod?.placement || it.customPlacement,
+        printSize: existingMod?.printSize || it.customPrintSize,
+        size: existingMod?.size || it.size,
+        notes: existingMod?.notes || it.customNotes,
+        status: existingMod?.status || "PENDING_REVIEW",
+        curatedByAdmin: Boolean(existingMod?.curatedByAdmin),
+        createdAt: existingMod?.createdAt || ordCreatedIso,
+        updatedAt: existingMod?.updatedAt || ordCreatedIso
+      });
+    });
+  }
+  for (const g of studioConfig.gallerySubmissions || []) {
+    if (!mergedMap.has(g.id)) {
+      mergedMap.set(g.id, g);
+    }
+  }
+  return Array.from(mergedMap.values()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+function buildCustomPrintVariantId(tier, color, size) {
+  const cleanColor = color.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 8) || "BLK";
+  const cleanSize = size.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6) || "M";
+  return `${tier.productId}-${cleanColor}-${cleanSize}`;
+}
+function buildCustomPrintSku(tier, color, size) {
+  const cleanColor = color.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 4) || "BLK";
+  const cleanSize = size.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 4) || "M";
+  return `${tier.skuPrefix}-${cleanColor}-${cleanSize}`;
+}
+function sanitizeCustomPngFilename(raw) {
+  const base = String(raw || "custom-design.png").replace(/^.*[\\/]/, "").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/_{2,}/g, "_").replace(/^_+|_+$/g, "");
+  const withoutExt = base.replace(/\.[a-zA-Z0-9]+$/, "").replace(/^_+|_+$/g, "") || "custom-design";
+  return `${withoutExt.slice(0, 64)}.png`;
+}
+function isValidCustomDesignUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/generated-assets/custom-designs/")) return true;
+  if (/^https?:\/\/.+\.(png)(\?.*)?$/i.test(trimmed)) return true;
+  return false;
+}
+var PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+var CustomPngValidationError = class extends Error {
+  constructor(message, statusCode = 400) {
+    super(message);
+    this.name = "CustomPngValidationError";
+    this.statusCode = statusCode;
+  }
+};
+async function validateAndPrepareCustomPngUpload(dataUrl, rawFilename) {
+  const raw = String(dataUrl || "").trim();
+  if (!raw) {
+    throw new CustomPngValidationError("Please upload a PNG file.");
+  }
+  const match = raw.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+  if (!match) {
+    throw new CustomPngValidationError("Invalid image payload. Only base64 PNG uploads are accepted.");
+  }
+  const declaredMime = match[1].trim().toLowerCase();
+  if (declaredMime !== "image/png" && declaredMime !== "image/x-png") {
+    throw new CustomPngValidationError("Only PNG (.png) files are supported for custom apparel printing.");
+  }
+  if (rawFilename && /\.[a-z0-9]+$/i.test(rawFilename) && !/\.png$/i.test(rawFilename.trim())) {
+    throw new CustomPngValidationError("Only PNG (.png) files are supported for custom apparel printing.");
+  }
+  const base64Body = match[2].replace(/\s+/g, "");
+  const rawBuffer = Buffer.from(base64Body, "base64");
+  if (!rawBuffer || rawBuffer.length < 32) {
+    throw new CustomPngValidationError("Uploaded PNG file is empty or corrupted.");
+  }
+  if (rawBuffer.length > MAX_CUSTOM_PNG_BYTES) {
+    throw new CustomPngValidationError("PNG file size must be 15 MB or smaller.");
+  }
+  if (!rawBuffer.subarray(0, 8).equals(PNG_MAGIC)) {
+    throw new CustomPngValidationError("File content is not a valid PNG signature. Please export as a true .png file.");
+  }
+  let metadata;
+  try {
+    metadata = await sharp(rawBuffer, { limitInputPixels: 64e6 }).metadata();
+  } catch {
+    throw new CustomPngValidationError("Unable to decode PNG image. Please verify the file is not corrupted.");
+  }
+  if (metadata.format !== "png") {
+    throw new CustomPngValidationError("Only genuine PNG (.png) images are permitted.");
+  }
+  const width = Number(metadata.width || 0);
+  const height = Number(metadata.height || 0);
+  if (width < MIN_CUSTOM_PNG_DIMENSION || height < MIN_CUSTOM_PNG_DIMENSION) {
+    throw new CustomPngValidationError(`PNG artwork must be at least ${MIN_CUSTOM_PNG_DIMENSION}\xD7${MIN_CUSTOM_PNG_DIMENSION} px for crisp printing.`);
+  }
+  if (width > MAX_CUSTOM_PNG_DIMENSION || height > MAX_CUSTOM_PNG_DIMENSION) {
+    throw new CustomPngValidationError(`PNG dimensions must not exceed ${MAX_CUSTOM_PNG_DIMENSION}\xD7${MAX_CUSTOM_PNG_DIMENSION} px.`);
+  }
+  const cleanPngBuffer = await sharp(rawBuffer, { limitInputPixels: 64e6 }).rotate().png({ compressionLevel: 6, adaptiveFiltering: true }).toBuffer();
+  return {
+    buffer: cleanPngBuffer,
+    filename: sanitizeCustomPngFilename(rawFilename),
+    width,
+    height,
+    hasAlpha: Boolean(metadata.hasAlpha),
+    sizeBytes: cleanPngBuffer.length
+  };
+}
+
+// server/repositories/orderRepository.ts
 var STORE_PATH = resolveSecureStorePath("orders-store.json", "public/generated-assets/orders-store.json");
 var OrderRepository = class {
   constructor() {
@@ -12693,7 +16440,10 @@ var OrderRepository = class {
               ...item,
               createdAt: new Date(item.createdAt || Date.now()),
               updatedAt: new Date(item.updatedAt || Date.now()),
-              cancelledAt: item.cancelledAt ? new Date(item.cancelledAt) : void 0
+              cancelledAt: item.cancelledAt ? new Date(item.cancelledAt) : void 0,
+              whatsappOptIn: item.whatsappOptIn === true,
+              whatsappOptInAt: item.whatsappOptInAt ? new Date(item.whatsappOptInAt) : void 0,
+              whatsappNumber: item.whatsappNumber || void 0
             };
             this.fallbackOrders.set(rec.id, rec);
           }
@@ -12844,9 +16594,40 @@ var OrderRepository = class {
         if (db.product) {
           const prodExists = await db.product.findUnique({ where: { id: it.productId } });
           if (!prodExists) {
-            const firstProd = await db.product.findFirst();
-            if (firstProd) {
-              validProductId = firstProd.id;
+            const customTier = getCustomPrintTier(it.productId);
+            if (customTier) {
+              try {
+                const customBlank = await db.product.upsert({
+                  where: { id: customTier.productId },
+                  update: {},
+                  create: {
+                    id: customTier.productId,
+                    catalogNumber: `CUSTOM-${customTier.skuPrefix}`,
+                    name: customTier.name,
+                    slug: customTier.productId,
+                    department: customTier.department,
+                    world: customTier.world,
+                    franchise: "TORIWEAR Custom Studio",
+                    universe: "TORI",
+                    fit: customTier.fitStyle,
+                    price: customTier.unitPrice,
+                    originalPrice: customTier.unitPrice,
+                    description: customTier.description,
+                    publishingStatus: "DRAFT"
+                  }
+                });
+                validProductId = customBlank.id;
+              } catch {
+                const firstProd = await db.product.findFirst();
+                if (firstProd) {
+                  validProductId = firstProd.id;
+                }
+              }
+            } else {
+              const firstProd = await db.product.findFirst();
+              if (firstProd) {
+                validProductId = firstProd.id;
+              }
             }
           }
         }
@@ -12862,7 +16643,13 @@ var OrderRepository = class {
           quantity: it.quantity || 1,
           unitPrice: it.unitPrice,
           totalPrice: it.totalPrice,
-          image: resolvedImage
+          image: resolvedImage,
+          isCustomDesign: Boolean(it.isCustomDesign),
+          customDesignUrl: it.customDesignUrl || null,
+          customDesignFilename: it.customDesignFilename || null,
+          customPlacement: it.customPlacement || null,
+          customFitStyle: it.customFitStyle || null,
+          customNotes: it.customNotes || null
         });
       }
       await db.order.create({
@@ -12892,6 +16679,11 @@ var OrderRepository = class {
           cancelledAt: orderToSave.cancelledAt,
           refundStatus: orderToSave.refundStatus,
           refundAmount: orderToSave.refundAmount,
+          whatsappOptIn: orderToSave.whatsappOptIn === true,
+          whatsappOptInAt: orderToSave.whatsappOptInAt || null,
+          whatsappNumber: orderToSave.whatsappNumber || null,
+          isCustomOrder: Boolean(orderToSave.isCustomOrder || (orderToSave.items || []).some((it) => it.isCustomDesign)),
+          orderType: orderToSave.orderType || (orderToSave.isCustomOrder || (orderToSave.items || []).some((it) => it.isCustomDesign) ? "SPECIAL_CUSTOM_MODIFICATION" : "STANDARD"),
           items: {
             create: itemsToCreate
           },
@@ -12921,7 +16713,7 @@ var OrderRepository = class {
     let finalOrder = order;
     try {
       await mediaWriteCoordinator.executeCoordinatedWrite({
-        payload: (order.items || []).map((it) => it.image),
+        payload: (order.items || []).flatMap((it) => [it.image, it.customDesignUrl].filter(Boolean)),
         executeInTx: async (tx) => {
           if (tx?.order) {
             await persistOrderToDb(tx, order);
@@ -12938,14 +16730,24 @@ var OrderRepository = class {
         const storage = getStorageAdapter();
         const blockedSet = err instanceof MediaConflictError ? new Set(err.compositeKeys) : null;
         const sanitizedItems = (order.items || []).map((it) => {
+          let nextItem = it;
           const rawImg = typeof it.image === "string" ? it.image : it.image?.url || "";
           const managedKey = rawImg ? storage.resolveManagedStorageKey(rawImg) : null;
-          if (!managedKey) return it;
-          const compositeKey = buildMediaCompositeKey(storage.providerName, managedKey);
-          if (!blockedSet || blockedSet.has(compositeKey)) {
-            return { ...it, image: null };
+          if (managedKey) {
+            const compositeKey = buildMediaCompositeKey(storage.providerName, managedKey);
+            if (!blockedSet || blockedSet.has(compositeKey)) {
+              nextItem = { ...nextItem, image: null };
+            }
           }
-          return it;
+          const customImg = typeof it.customDesignUrl === "string" ? it.customDesignUrl : "";
+          const customManagedKey = customImg ? storage.resolveManagedStorageKey(customImg) : null;
+          if (customManagedKey) {
+            const customCompositeKey = buildMediaCompositeKey(storage.providerName, customManagedKey);
+            if (!blockedSet || blockedSet.has(customCompositeKey)) {
+              nextItem = { ...nextItem, customDesignUrl: void 0 };
+            }
+          }
+          return nextItem;
         });
         finalOrder = { ...order, items: sanitizedItems };
         console.warn(
@@ -12953,7 +16755,7 @@ var OrderRepository = class {
         );
         try {
           await mediaWriteCoordinator.executeCoordinatedWrite({
-            payload: finalOrder.items.map((it) => it.image),
+            payload: finalOrder.items.flatMap((it) => [it.image, it.customDesignUrl].filter(Boolean)),
             executeInTx: async (tx) => {
               if (tx?.order) {
                 await persistOrderToDb(tx, finalOrder);
@@ -13022,7 +16824,10 @@ var OrderRepository = class {
               cancellationReason: merged.cancellationReason,
               cancelledAt: merged.cancelledAt,
               refundStatus: merged.refundStatus,
-              refundAmount: merged.refundAmount
+              refundAmount: merged.refundAmount,
+              ...typeof merged.whatsappOptIn === "boolean" ? { whatsappOptIn: merged.whatsappOptIn } : {},
+              ...merged.whatsappOptInAt !== void 0 ? { whatsappOptInAt: merged.whatsappOptInAt || null } : {},
+              ...merged.whatsappNumber !== void 0 ? { whatsappNumber: merged.whatsappNumber || null } : {}
             }
           });
           if (updates.timeline && updates.timeline.length > existing.timeline.length && prisma2.orderStatusHistory) {
@@ -13140,7 +16945,14 @@ var OrderRepository = class {
           totalPrice: it.totalPrice,
           image: it.image || "",
           discount: it.discount,
-          tax: it.tax
+          tax: it.tax,
+          isCustomDesign: typeof it.isCustomDesign === "boolean" ? it.isCustomDesign : Boolean(originalItem?.isCustomDesign),
+          customDesignUrl: it.customDesignUrl || originalItem?.customDesignUrl || void 0,
+          customDesignFilename: it.customDesignFilename || originalItem?.customDesignFilename || void 0,
+          customPlacement: it.customPlacement || originalItem?.customPlacement || void 0,
+          customPrintSize: it.customPrintSize || originalItem?.customPrintSize || void 0,
+          customFitStyle: it.customFitStyle || originalItem?.customFitStyle || void 0,
+          customNotes: it.customNotes || originalItem?.customNotes || void 0
         };
       }),
       courierPartner: prismaOrder.courierPartner || void 0,
@@ -13148,6 +16960,11 @@ var OrderRepository = class {
       awbNumber: prismaOrder.awbNumber || fallbackOrder?.awbNumber,
       cancellationReason: prismaOrder.cancellationReason || void 0,
       cancelledAt: prismaOrder.cancelledAt || void 0,
+      whatsappOptIn: typeof prismaOrder.whatsappOptIn === "boolean" ? prismaOrder.whatsappOptIn : fallbackOrder?.whatsappOptIn === true,
+      whatsappOptInAt: prismaOrder.whatsappOptInAt ? new Date(prismaOrder.whatsappOptInAt) : fallbackOrder?.whatsappOptInAt,
+      whatsappNumber: prismaOrder.whatsappNumber || fallbackOrder?.whatsappNumber || void 0,
+      isCustomOrder: typeof prismaOrder.isCustomOrder === "boolean" ? prismaOrder.isCustomOrder : Boolean(fallbackOrder?.isCustomOrder || (prismaOrder.items || []).some((it) => it.isCustomDesign)),
+      orderType: prismaOrder.orderType || fallbackOrder?.orderType || (prismaOrder.isCustomOrder || (prismaOrder.items || []).some((it) => it.isCustomDesign) ? "SPECIAL_CUSTOM_MODIFICATION" : "STANDARD"),
       timeline: (prismaOrder.statusHistory || []).map((h) => ({
         status: h.toStatus,
         timestamp: h.timestamp ? new Date(h.timestamp).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
@@ -13872,843 +17689,15 @@ var CouponRepository = class {
 };
 var couponRepository = new CouponRepository();
 
-// server/repositories/inventoryRepository.ts
-init_prisma();
-import fs10 from "fs";
-import path9 from "path";
-init_storageHelper();
-var STORE_PATH3 = resolveSecureStorePath("inventory-store.json", "public/generated-assets/inventory-store.json");
-var InventoryRepository = class {
-  constructor() {
-    this.fallbackInventory = /* @__PURE__ */ new Map();
-    this.fallbackMovements = [];
-    this.fallbackReservations = [];
-    this.locks = /* @__PURE__ */ new Map();
-    this.initialized = false;
-    this.loadedFromDisk = false;
-    this.lastMtime = 0;
-    this.ensureLoaded();
-    setInterval(() => {
-      this.cleanupExpiredReservations().catch(() => {
-      });
-    }, 6e4).unref();
-  }
-  reloadFromDisk() {
-    this.ensureLoaded(true);
-  }
-  ensureLoaded(force = false) {
-    try {
-      if (fs10.existsSync(STORE_PATH3)) {
-        const stat = fs10.statSync(STORE_PATH3);
-        if (!force && this.initialized && stat.mtimeMs <= this.lastMtime) {
-          return;
-        }
-        const raw = fs10.readFileSync(STORE_PATH3, "utf-8");
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.items)) {
-          this.fallbackInventory.clear();
-          for (const it of parsed.items) {
-            this.fallbackInventory.set(it.variantId, {
-              ...it,
-              updatedAt: new Date(it.updatedAt || Date.now())
-            });
-          }
-          if (Array.isArray(parsed.movements)) {
-            this.fallbackMovements = parsed.movements.map((m) => ({
-              ...m,
-              createdAt: new Date(m.createdAt || Date.now())
-            }));
-          }
-          if (Array.isArray(parsed.reservations)) {
-            this.fallbackReservations = parsed.reservations;
-          }
-          this.lastMtime = stat.mtimeMs;
-          this.loadedFromDisk = true;
-          this.initialized = true;
-          return;
-        }
-      }
-    } catch (err) {
-      console.warn("[InventoryRepo] Could not load inventory store file:", err);
-    }
-    if (!this.initialized) {
-      this.initialized = true;
-    }
-  }
-  saveToDisk() {
-    try {
-      const dir = path9.dirname(STORE_PATH3);
-      if (!fs10.existsSync(dir)) {
-        fs10.mkdirSync(dir, { recursive: true });
-      }
-      const data = {
-        items: Array.from(this.fallbackInventory.values()),
-        movements: this.fallbackMovements.slice(0, 1e3),
-        reservations: this.fallbackReservations,
-        lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      const tempPath = `${STORE_PATH3}.${process.pid}.${Date.now()}.tmp`;
-      fs10.writeFileSync(tempPath, JSON.stringify(data, null, 2), "utf-8");
-      fs10.renameSync(tempPath, STORE_PATH3);
-      try {
-        this.lastMtime = fs10.statSync(STORE_PATH3).mtimeMs;
-      } catch {
-      }
-    } catch (err) {
-      console.error("[InventoryRepo] Failed to persist inventory to disk:", err);
-    }
-  }
-  async syncPrisma(item) {
-    const prisma2 = getPrismaClient();
-    if (prisma2?.inventory) {
-      try {
-        let targetVariantId = item.variantId;
-        const exists = await prisma2.productVariant.findUnique({ where: { id: item.variantId } });
-        if (!exists) {
-          const bySku = item.sku ? await prisma2.productVariant.findUnique({ where: { sku: item.sku } }) : null;
-          if (bySku) {
-            targetVariantId = bySku.id;
-          } else {
-            return;
-          }
-        }
-        await prisma2.inventory.upsert({
-          where: { variantId: targetVariantId },
-          create: {
-            variantId: targetVariantId,
-            warehouseLocation: "MAIN_MUMBAI",
-            quantityOnHand: item.quantityOnHand,
-            quantityReserved: item.quantityReserved,
-            quantityAvailable: item.quantityAvailable,
-            safetyStock: item.threshold || 5,
-            reorderPoint: 15
-          },
-          update: {
-            quantityOnHand: item.quantityOnHand,
-            quantityReserved: item.quantityReserved,
-            quantityAvailable: item.quantityAvailable
-          }
-        });
-      } catch (err) {
-      }
-    }
-  }
-  /**
-   * Acquire a per-variant lock to prevent race conditions during concurrent orders.
-   */
-  async acquireLock(variantId) {
-    while (this.locks.has(variantId)) {
-      await this.locks.get(variantId);
-    }
-    let resolveLock;
-    const lockPromise = new Promise((resolve) => {
-      resolveLock = resolve;
-    });
-    this.locks.set(variantId, lockPromise);
-    return () => {
-      this.locks.delete(variantId);
-      resolveLock();
-    };
-  }
-  async getByVariantId(variantId) {
-    this.ensureLoaded();
-    const prisma2 = getPrismaClient();
-    if (prisma2?.inventory) {
-      try {
-        let found = await prisma2.inventory.findUnique({
-          where: { variantId }
-        });
-        if (!found) {
-          const pv = await prisma2.productVariant.findFirst({
-            where: { OR: [{ id: variantId }, { sku: variantId }] }
-          });
-          if (pv) {
-            found = await prisma2.inventory.findUnique({
-              where: { variantId: pv.id }
-            });
-          }
-        }
-        if (found) return found;
-      } catch (e) {
-      }
-    }
-    let item = this.fallbackInventory.get(variantId);
-    if (!item) {
-      for (const it of this.fallbackInventory.values()) {
-        if (it.variantId === variantId || it.sku && it.sku === variantId) {
-          item = it;
-          break;
-        }
-      }
-    }
-    if (!item) {
-      const variant = await productRepository.getVariantById(variantId);
-      if (variant) {
-        for (const it of this.fallbackInventory.values()) {
-          if (it.variantId === variant.id || variant.sku && it.sku === variant.sku) {
-            item = it;
-            break;
-          }
-        }
-        if (!item) {
-          item = {
-            id: `inv-${variant.id}`,
-            variantId: variant.id,
-            sku: variant.sku,
-            quantityOnHand: variant.stock,
-            quantityReserved: variant.reservedStock || 0,
-            quantityAvailable: variant.stock - (variant.reservedStock || 0),
-            lowStockAlert: variant.stock <= 5,
-            threshold: 5,
-            updatedAt: /* @__PURE__ */ new Date()
-          };
-          this.fallbackInventory.set(variant.id, item);
-          this.saveToDisk();
-        }
-      }
-    }
-    return item || null;
-  }
-  async getBySku(sku) {
-    this.ensureLoaded();
-    for (const item of this.fallbackInventory.values()) {
-      if (item.sku === sku) return item;
-    }
-    return null;
-  }
-  async updateStock(variantId, delta, type, operatorId, reason, referenceId) {
-    this.ensureLoaded();
-    if (!variantId || variantId.trim().length === 0) {
-      console.warn("[InventoryRepo] updateStock called with empty variantId, returning dummy");
-      return { id: "dummy", variantId: "", sku: "", quantityOnHand: 0, quantityReserved: 0, quantityAvailable: 0, lowStockAlert: false, threshold: 0, updatedAt: /* @__PURE__ */ new Date() };
-    }
-    const release = await this.acquireLock(variantId);
-    try {
-      if (referenceId && referenceId.trim().length > 0) {
-        const cleanRef = referenceId.trim();
-        const existingMovement = this.fallbackMovements.find((m) => m.referenceId === cleanRef);
-        if (existingMovement) {
-          console.log(`[InventoryRepo] Idempotent hit: movement ${cleanRef} already recorded. Returning current stock.`);
-          const current2 = this.fallbackInventory.get(variantId);
-          if (current2) return current2;
-        }
-      }
-      let current = this.fallbackInventory.get(variantId);
-      if (!current) {
-        for (const it of this.fallbackInventory.values()) {
-          if (it.variantId === variantId || it.sku && it.sku === variantId) {
-            current = it;
-            break;
-          }
-        }
-      }
-      if (!current) {
-        const variant = await productRepository.getVariantById(variantId);
-        if (variant) {
-          for (const it of this.fallbackInventory.values()) {
-            if (it.variantId === variant.id || variant.sku && it.sku === variant.sku) {
-              current = it;
-              break;
-            }
-          }
-        }
-        if (!current) {
-          const initialStock = variant ? variant.stock : 20;
-          current = {
-            id: `inv-${variant?.id || variantId}`,
-            variantId: variant?.id || variantId,
-            sku: variant?.sku || `SKU-${variantId}`,
-            quantityOnHand: initialStock,
-            quantityReserved: 0,
-            quantityAvailable: initialStock,
-            lowStockAlert: initialStock <= 5,
-            threshold: 5,
-            updatedAt: /* @__PURE__ */ new Date()
-          };
-          this.fallbackInventory.set(current.variantId, current);
-        }
-      }
-      if (current && current.variantId !== variantId) {
-        this.fallbackInventory.set(variantId, current);
-      }
-      const previousQuantity = current.quantityOnHand;
-      if (delta < 0 && previousQuantity + delta < 0) {
-        throw new Error(
-          `Insufficient stock for item (${current.sku}): Available ${previousQuantity}, requested ${Math.abs(delta)}.`
-        );
-      }
-      const newQuantity = previousQuantity + delta;
-      current.quantityOnHand = newQuantity;
-      current.quantityAvailable = Math.max(0, newQuantity - current.quantityReserved);
-      current.lowStockAlert = current.quantityAvailable <= current.threshold;
-      current.updatedAt = /* @__PURE__ */ new Date();
-      const movement = {
-        id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
-        variantId,
-        sku: current.sku,
-        movementType: type,
-        quantityDelta: delta,
-        previousQuantity,
-        newQuantity,
-        referenceId,
-        operatorId,
-        reason,
-        createdAt: /* @__PURE__ */ new Date()
-      };
-      this.fallbackMovements.unshift(movement);
-      this.saveToDisk();
-      await this.syncPrisma(current);
-      try {
-        await productRepository.updateVariantStock(variantId, newQuantity);
-        if (current.sku) {
-          await productRepository.updateVariantStock(current.sku, newQuantity);
-        }
-      } catch (err) {
-        console.warn("[InventoryRepo] Warning syncing variant stock to product repository:", err);
-      }
-      return current;
-    } finally {
-      release();
-    }
-  }
-  /**
-   * Idempotently deduct stock for an order item.
-   * If already deducted for this order + variant, skips deduction.
-   */
-  async deductStock(variantId, quantity, reason, orderId) {
-    const referenceId = orderId ? `ORDER_DEDUCT_${orderId}_${variantId}` : void 0;
-    return this.updateStock(
-      variantId,
-      -Math.abs(quantity),
-      "ORDER_FULFILLMENT",
-      orderId || "ORDER_SERVICE",
-      reason || "Order stock allocation",
-      referenceId
-    );
-  }
-  /**
-   * Idempotently restore stock for a cancelled/returned order item.
-   * If already restored for this order + variant, skips restoration.
-   */
-  async restoreStock(variantId, quantity, reason, orderId) {
-    const referenceId = orderId ? `ORDER_RESTOCK_${orderId}_${variantId}` : void 0;
-    return this.updateStock(
-      variantId,
-      Math.abs(quantity),
-      "RETURN_RESTOCK",
-      orderId || "ORDER_SERVICE",
-      reason || "Order stock restoration",
-      referenceId
-    );
-  }
-  /**
-   * Atomic stock reservation during checkout.
-   * Holds the unit for the customer with an expiration TTL (default 15 minutes).
-   * Prevents simultaneous customers from reserving the same stock.
-   */
-  async reserveStock(variantId, quantity, orderId, ttlMinutes = 15) {
-    this.ensureLoaded();
-    await this.cleanupExpiredReservations();
-    const release = await this.acquireLock(variantId);
-    try {
-      const existing = this.fallbackReservations.find(
-        (r) => r.orderId === orderId && r.variantId === variantId
-      );
-      if (existing) {
-        const cur = this.fallbackInventory.get(variantId);
-        if (cur) return cur;
-      }
-      let current = await this.getByVariantId(variantId);
-      if (!current) {
-        throw new Error(`Inventory item for variant ${variantId} not found.`);
-      }
-      if (current.quantityAvailable < quantity) {
-        throw new Error(
-          `Insufficient stock for item (${current.sku}): Available ${current.quantityAvailable}, requested ${quantity}.`
-        );
-      }
-      current.quantityReserved += quantity;
-      current.quantityAvailable = Math.max(0, current.quantityOnHand - current.quantityReserved);
-      current.lowStockAlert = current.quantityAvailable <= current.threshold;
-      current.updatedAt = /* @__PURE__ */ new Date();
-      const reservation = {
-        id: `res-${orderId}-${variantId}`,
-        variantId,
-        sku: current.sku,
-        orderId,
-        quantity,
-        createdAt: Date.now(),
-        expiresAt: Date.now() + ttlMinutes * 60 * 1e3
-      };
-      this.fallbackReservations.push(reservation);
-      this.fallbackMovements.unshift({
-        id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
-        variantId,
-        sku: current.sku,
-        movementType: "ORDER_RESERVED",
-        quantityDelta: 0,
-        previousQuantity: current.quantityAvailable + quantity,
-        newQuantity: current.quantityAvailable,
-        referenceId: `RES_${orderId}_${variantId}`,
-        operatorId: orderId,
-        reason: `Checkout reservation held for ${ttlMinutes}m`,
-        createdAt: /* @__PURE__ */ new Date()
-      });
-      this.saveToDisk();
-      await this.syncPrisma(current);
-      return current;
-    } finally {
-      release();
-    }
-  }
-  /**
-   * Release reservation if checkout is abandoned, expired, or payment failed.
-   */
-  async releaseReservation(variantId, quantity, orderId, reason = "Checkout reservation released") {
-    this.ensureLoaded();
-    const release = await this.acquireLock(variantId);
-    try {
-      const resIndex = this.fallbackReservations.findIndex(
-        (r) => r.orderId === orderId && r.variantId === variantId
-      );
-      const reservation = resIndex !== -1 ? this.fallbackReservations[resIndex] : null;
-      const releaseQty = reservation ? reservation.quantity : quantity;
-      if (resIndex !== -1) {
-        this.fallbackReservations.splice(resIndex, 1);
-      }
-      const current = this.fallbackInventory.get(variantId);
-      if (!current) return null;
-      current.quantityReserved = Math.max(0, current.quantityReserved - releaseQty);
-      current.quantityAvailable = Math.max(0, current.quantityOnHand - current.quantityReserved);
-      current.lowStockAlert = current.quantityAvailable <= current.threshold;
-      current.updatedAt = /* @__PURE__ */ new Date();
-      this.fallbackMovements.unshift({
-        id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
-        variantId,
-        sku: current.sku,
-        movementType: "ORDER_RELEASED",
-        quantityDelta: 0,
-        previousQuantity: current.quantityAvailable - releaseQty,
-        newQuantity: current.quantityAvailable,
-        referenceId: `REL_${orderId}_${variantId}`,
-        operatorId: orderId,
-        reason,
-        createdAt: /* @__PURE__ */ new Date()
-      });
-      this.saveToDisk();
-      await this.syncPrisma(current);
-      return current;
-    } finally {
-      release();
-    }
-  }
-  /**
-   * Permanently deduct reserved stock exactly once upon verified payment.
-   */
-  async commitReservation(variantId, quantity, orderId) {
-    this.ensureLoaded();
-    const release = await this.acquireLock(variantId);
-    try {
-      const referenceId = `ORDER_DEDUCT_${orderId}_${variantId}`;
-      const existing = this.fallbackMovements.find((m) => m.referenceId === referenceId);
-      if (existing) {
-        const cur = this.fallbackInventory.get(variantId);
-        if (cur) return cur;
-      }
-      const resIndex = this.fallbackReservations.findIndex(
-        (r) => r.orderId === orderId && r.variantId === variantId
-      );
-      if (resIndex !== -1) {
-        this.fallbackReservations.splice(resIndex, 1);
-      }
-      let current = this.fallbackInventory.get(variantId);
-      if (!current) {
-        current = await this.getByVariantId(variantId);
-      }
-      if (!current) {
-        throw new Error(`Inventory item for variant ${variantId} not found.`);
-      }
-      const prevOnHand = current.quantityOnHand;
-      if (prevOnHand - quantity < 0) {
-        throw new Error(
-          `Insufficient stock to fulfill item (${current.sku}): Available ${prevOnHand}, requested ${quantity}.`
-        );
-      }
-      current.quantityReserved = Math.max(0, current.quantityReserved - quantity);
-      current.quantityOnHand = prevOnHand - quantity;
-      current.quantityAvailable = Math.max(0, current.quantityOnHand - current.quantityReserved);
-      current.lowStockAlert = current.quantityAvailable <= current.threshold;
-      current.updatedAt = /* @__PURE__ */ new Date();
-      this.fallbackMovements.unshift({
-        id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
-        variantId,
-        sku: current.sku,
-        movementType: "ORDER_FULFILLMENT",
-        quantityDelta: -quantity,
-        previousQuantity: prevOnHand,
-        newQuantity: current.quantityOnHand,
-        referenceId,
-        operatorId: orderId,
-        reason: `Payment verified & order ${orderId} fulfilled`,
-        createdAt: /* @__PURE__ */ new Date()
-      });
-      this.saveToDisk();
-      await this.syncPrisma(current);
-      try {
-        await productRepository.updateVariantStock(variantId, current.quantityOnHand);
-        if (current.sku) {
-          await productRepository.updateVariantStock(current.sku, current.quantityOnHand);
-        }
-      } catch (err) {
-        console.warn("[InventoryRepo] Warning syncing stock to product repo:", err);
-      }
-      return current;
-    } finally {
-      release();
-    }
-  }
-  /**
-   * Sweeps and automatically releases expired reservations.
-   */
-  async cleanupExpiredReservations() {
-    const now = Date.now();
-    const expired = this.fallbackReservations.filter((r) => r.expiresAt < now);
-    if (expired.length === 0) return 0;
-    for (const exp of expired) {
-      try {
-        await this.releaseReservation(
-          exp.variantId,
-          exp.quantity,
-          exp.orderId,
-          "Checkout hold expired (TTL 15m elapsed)"
-        );
-      } catch (err) {
-        console.warn("[InventoryRepo] Error releasing expired reservation:", err);
-      }
-    }
-    return expired.length;
-  }
-  async setStock(variantId, newStock, operatorId, reason) {
-    this.ensureLoaded();
-    const release = await this.acquireLock(variantId);
-    try {
-      this.fallbackReservations = this.fallbackReservations.filter((r) => r.variantId !== variantId);
-      let current = this.fallbackInventory.get(variantId);
-      if (!current) {
-        current = await this.getByVariantId(variantId);
-      }
-      if (!current) {
-        const variant = await productRepository.getVariantById(variantId);
-        current = {
-          id: `inv-${variantId}`,
-          variantId,
-          sku: variant?.sku || `SKU-${variantId}`,
-          quantityOnHand: newStock,
-          quantityReserved: 0,
-          quantityAvailable: newStock,
-          lowStockAlert: newStock <= 5,
-          threshold: 5,
-          updatedAt: /* @__PURE__ */ new Date()
-        };
-        this.fallbackInventory.set(variantId, current);
-      } else {
-        const prev = current.quantityOnHand;
-        current.quantityReserved = 0;
-        current.quantityOnHand = newStock;
-        current.quantityAvailable = newStock;
-        current.lowStockAlert = newStock <= current.threshold;
-        current.updatedAt = /* @__PURE__ */ new Date();
-        this.fallbackMovements.unshift({
-          id: `mov-${Date.now()}-${Math.floor(Math.random() * 1e3)}`,
-          variantId,
-          sku: current.sku,
-          movementType: "AUDIT_ADJUSTMENT",
-          quantityDelta: newStock - prev,
-          previousQuantity: prev,
-          newQuantity: newStock,
-          operatorId,
-          reason: reason || "Manual stock override",
-          createdAt: /* @__PURE__ */ new Date()
-        });
-      }
-      this.saveToDisk();
-      await this.syncPrisma(current);
-      try {
-        await productRepository.updateVariantStock(variantId, newStock);
-        if (current.sku) {
-          await productRepository.updateVariantStock(current.sku, newStock);
-        }
-      } catch (err) {
-      }
-      return current;
-    } finally {
-      release();
-    }
-  }
-  async deleteItem(variantId, operatorId = "ADMIN", reason = "Manual deletion in Admin") {
-    this.ensureLoaded();
-    const release = await this.acquireLock(variantId);
-    try {
-      const current = await this.getByVariantId(variantId);
-      if (!current) return false;
-      this.fallbackInventory.delete(variantId);
-      this.fallbackInventory.delete(current.variantId);
-      if (current.sku) {
-        this.fallbackInventory.delete(current.sku);
-      }
-      for (const [key, val] of this.fallbackInventory.entries()) {
-        if (val.variantId === variantId || val.variantId === current.variantId || val.sku === current.sku || val.id === current.id) {
-          this.fallbackInventory.delete(key);
-        }
-      }
-      const prisma2 = getPrismaClient();
-      if (prisma2?.inventory) {
-        try {
-          await prisma2.inventory.deleteMany({
-            where: {
-              OR: [
-                { variantId },
-                { variantId: current.variantId },
-                { id: current.id }
-              ]
-            }
-          });
-        } catch (err) {
-          console.warn("[InventoryRepo] Error deleting from Prisma inventory:", err);
-        }
-      }
-      const movement = {
-        id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        variantId: current.variantId,
-        sku: current.sku,
-        movementType: "AUDIT_ADJUSTMENT",
-        quantityDelta: -current.quantityAvailable,
-        previousQuantity: current.quantityAvailable,
-        newQuantity: 0,
-        reason: `Item Deleted: ${reason}`,
-        operatorId,
-        createdAt: /* @__PURE__ */ new Date()
-      };
-      this.fallbackMovements.unshift(movement);
-      if (this.fallbackMovements.length > 500) {
-        this.fallbackMovements = this.fallbackMovements.slice(0, 500);
-      }
-      this.saveToDisk();
-      return true;
-    } finally {
-      release();
-    }
-  }
-  async syncProductVariants(variants) {
-    this.ensureLoaded();
-    if (!Array.isArray(variants) || variants.length === 0) return;
-    let changed = false;
-    for (const v of variants) {
-      if (!v.id) continue;
-      const existing = this.fallbackInventory.get(v.id);
-      const stockVal = Math.max(0, Number(v.stock ?? 0));
-      const reservedVal = Math.max(0, Number(v.reservedStock ?? existing?.quantityReserved ?? 0));
-      const availableVal = Math.max(0, stockVal - reservedVal);
-      if (existing) {
-        existing.sku = v.sku || existing.sku;
-        existing.quantityOnHand = stockVal;
-        existing.quantityReserved = reservedVal;
-        existing.quantityAvailable = availableVal;
-        existing.lowStockAlert = availableVal <= existing.threshold;
-        existing.updatedAt = /* @__PURE__ */ new Date();
-        this.fallbackInventory.set(v.id, existing);
-      } else {
-        this.fallbackInventory.set(v.id, {
-          id: `inv-${v.id}`,
-          variantId: v.id,
-          sku: v.sku || `SKU-${v.id}`,
-          quantityOnHand: stockVal,
-          quantityReserved: reservedVal,
-          quantityAvailable: availableVal,
-          lowStockAlert: availableVal <= 5,
-          threshold: 5,
-          updatedAt: /* @__PURE__ */ new Date()
-        });
-      }
-      changed = true;
-    }
-    if (changed) {
-      this.loadedFromDisk = true;
-      this.saveToDisk();
-    }
-  }
-  async deleteByVariantIds(variantIds) {
-    this.ensureLoaded();
-    if (!Array.isArray(variantIds) || variantIds.length === 0) return;
-    let changed = false;
-    for (const vid of variantIds) {
-      if (this.fallbackInventory.delete(vid)) changed = true;
-      for (const [k, val] of this.fallbackInventory.entries()) {
-        if (val.variantId === vid || val.sku === vid || val.id === vid) {
-          this.fallbackInventory.delete(k);
-          changed = true;
-        }
-      }
-    }
-    if (changed) {
-      this.loadedFromDisk = true;
-      this.saveToDisk();
-    }
-  }
-  async bulkDelete(targetIds, operatorId = "ADMIN", reason = "Bulk product removal / Warehouse clearance") {
-    this.ensureLoaded();
-    const cleanIds = Array.from(
-      new Set(
-        (targetIds || []).map((x) => typeof x === "string" ? x.trim() : "").filter((x) => x.length > 0 && x !== "unlinked")
-      )
-    );
-    if (cleanIds.length === 0) {
-      return { deletedCount: 0, deletedVariantIds: [], deletedSkus: [] };
-    }
-    const targetSet = new Set(cleanIds);
-    const deletedVariantIds = [];
-    const deletedSkus = [];
-    const deletedRecordIds = [];
-    for (const [key, val] of Array.from(this.fallbackInventory.entries())) {
-      const isMatch = targetSet.has(key) || targetSet.has(val.id) || targetSet.has(val.variantId) || val.sku && targetSet.has(val.sku);
-      if (isMatch) {
-        this.fallbackInventory.delete(key);
-        deletedVariantIds.push(val.variantId);
-        if (val.sku) deletedSkus.push(val.sku);
-        deletedRecordIds.push(val.id);
-        this.fallbackMovements.unshift({
-          id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          variantId: val.variantId,
-          sku: val.sku,
-          movementType: "AUDIT_ADJUSTMENT",
-          quantityDelta: -val.quantityAvailable,
-          previousQuantity: val.quantityAvailable,
-          newQuantity: 0,
-          reason: `Bulk Deleted: ${reason}`,
-          operatorId,
-          createdAt: /* @__PURE__ */ new Date()
-        });
-      }
-    }
-    if (this.fallbackMovements.length > 500) {
-      this.fallbackMovements = this.fallbackMovements.slice(0, 500);
-    }
-    const prisma2 = getPrismaClient();
-    if (prisma2?.inventory && (deletedVariantIds.length > 0 || deletedRecordIds.length > 0)) {
-      try {
-        await prisma2.inventory.deleteMany({
-          where: {
-            OR: [
-              { variantId: { in: deletedVariantIds } },
-              { id: { in: deletedRecordIds } }
-            ]
-          }
-        });
-      } catch (err) {
-        console.warn("[InventoryRepo] Error bulk deleting from Prisma inventory:", err);
-      }
-    }
-    if (deletedVariantIds.length > 0) {
-      this.loadedFromDisk = true;
-      this.saveToDisk();
-    }
-    return {
-      deletedCount: deletedVariantIds.length,
-      deletedVariantIds: Array.from(new Set(deletedVariantIds)),
-      deletedSkus: Array.from(new Set(deletedSkus))
-    };
-  }
-  async syncFromProducts() {
-    this.ensureLoaded();
-    const prods = await productRepository.getAll({ status: "ALL" });
-    let addedCount = 0;
-    for (const p of prods) {
-      if (!Array.isArray(p.variants)) continue;
-      for (const v of p.variants) {
-        if (!v.id) continue;
-        const alreadyExists = this.fallbackInventory.has(v.id) || Array.from(this.fallbackInventory.values()).some((it) => it.sku === v.sku);
-        if (!alreadyExists) {
-          const stockVal = Math.max(0, Number(v.stock ?? 0));
-          const reservedVal = Math.max(0, Number(v.reservedStock ?? 0));
-          const availableVal = Math.max(0, stockVal - reservedVal);
-          this.fallbackInventory.set(v.id, {
-            id: `inv-${v.id}`,
-            variantId: v.id,
-            sku: v.sku || `SKU-${v.id}`,
-            quantityOnHand: stockVal,
-            quantityReserved: reservedVal,
-            quantityAvailable: availableVal,
-            lowStockAlert: availableVal <= 5,
-            threshold: 5,
-            updatedAt: /* @__PURE__ */ new Date()
-          });
-          addedCount++;
-        }
-      }
-    }
-    if (addedCount > 0) {
-      this.loadedFromDisk = true;
-      this.saveToDisk();
-    }
-    return { addedCount, totalCount: this.fallbackInventory.size };
-  }
-  async clearAll() {
-    this.fallbackInventory.clear();
-    this.fallbackMovements = [];
-    this.fallbackReservations = [];
-    const prisma2 = getPrismaClient();
-    if (prisma2?.inventory) {
-      try {
-        await prisma2.stockReservation?.deleteMany?.({});
-        await prisma2.inventoryMovement?.deleteMany?.({});
-        await prisma2.inventory.deleteMany({});
-      } catch (err) {
-        console.warn("[InventoryRepo] Prisma clearAll error:", err);
-      }
-    }
-    this.loadedFromDisk = true;
-    this.saveToDisk();
-    console.log("[InventoryRepo] Cleared all inventory records from memory and disk store.");
-  }
-  async getAll() {
-    this.ensureLoaded();
-    if (!this.loadedFromDisk && this.fallbackInventory.size === 0) {
-      const prods = await productRepository.getAll();
-      for (const p of prods) {
-        if (p.variants) {
-          for (const v of p.variants) {
-            if (!this.fallbackInventory.has(v.id)) {
-              this.fallbackInventory.set(v.id, {
-                id: `inv-${v.id}`,
-                variantId: v.id,
-                sku: v.sku,
-                quantityOnHand: v.stock,
-                quantityReserved: v.reservedStock || 0,
-                quantityAvailable: v.stock - (v.reservedStock || 0),
-                lowStockAlert: v.stock <= 5,
-                threshold: 5,
-                updatedAt: /* @__PURE__ */ new Date()
-              });
-            }
-          }
-        }
-      }
-      this.loadedFromDisk = true;
-      this.saveToDisk();
-    }
-    return Array.from(this.fallbackInventory.values());
-  }
-  async getMovements(limit = 50) {
-    this.ensureLoaded();
-    return this.fallbackMovements.slice(0, limit);
-  }
-};
-var inventoryRepository = new InventoryRepository();
+// server/services/orderService.ts
+init_inventoryRepository();
+init_productRepository();
+init_cmsRepository();
 
 // server/repositories/financeRepository.ts
 init_prisma();
-import fs11 from "fs";
-import path10 from "path";
+import fs13 from "fs";
+import path12 from "path";
 init_storageHelper();
 
 // src/admin/data/financeMockData.ts
@@ -15097,12 +18086,12 @@ var FinanceRepository = class {
   // --- Persistence Engine (File-system + Prisma Sync) ---
   ensureLoaded(force = false) {
     try {
-      if (fs11.existsSync(PERSIST_FILE2)) {
-        const stat = fs11.statSync(PERSIST_FILE2);
+      if (fs13.existsSync(PERSIST_FILE2)) {
+        const stat = fs13.statSync(PERSIST_FILE2);
         if (!force && this.isLoaded && stat.mtimeMs <= this.lastMtime) {
           return;
         }
-        const raw = fs11.readFileSync(PERSIST_FILE2, "utf-8");
+        const raw = fs13.readFileSync(PERSIST_FILE2, "utf-8");
         const data = JSON.parse(raw);
         if (data && Array.isArray(data.accounts) && Array.isArray(data.partners)) {
           this.accounts.clear();
@@ -15141,9 +18130,9 @@ var FinanceRepository = class {
   }
   saveToDisk() {
     try {
-      const dir = path10.dirname(PERSIST_FILE2);
-      if (!fs11.existsSync(dir)) {
-        fs11.mkdirSync(dir, { recursive: true });
+      const dir = path12.dirname(PERSIST_FILE2);
+      if (!fs13.existsSync(dir)) {
+        fs13.mkdirSync(dir, { recursive: true });
       }
       const payload = {
         accounts: Array.from(this.accounts.values()),
@@ -15155,9 +18144,9 @@ var FinanceRepository = class {
         // Keep recent 1,000 logs
         lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
       };
-      fs11.writeFileSync(PERSIST_FILE2, JSON.stringify(payload, null, 2), "utf-8");
-      if (fs11.existsSync(PERSIST_FILE2)) {
-        this.lastMtime = fs11.statSync(PERSIST_FILE2).mtimeMs;
+      fs13.writeFileSync(PERSIST_FILE2, JSON.stringify(payload, null, 2), "utf-8");
+      if (fs13.existsSync(PERSIST_FILE2)) {
+        this.lastMtime = fs13.statSync(PERSIST_FILE2).mtimeMs;
       }
     } catch (err) {
       console.error("[FINANCE-REPO] Failed to persist finance data to disk:", err);
@@ -15786,7 +18775,1585 @@ async function withTransaction(action, options = {}) {
   }
 }
 
+// server/services/notifications/orderNotificationService.ts
+init_prisma();
+import crypto12 from "crypto";
+import fs15 from "fs";
+import path13 from "path";
+
+// server/repositories/shippingRepository.ts
+init_prisma();
+var ShippingRepository = class {
+  constructor() {
+    this.shipments = /* @__PURE__ */ new Map();
+    this.trackingEvents = /* @__PURE__ */ new Map();
+  }
+  mapPrismaShipment(row) {
+    return {
+      id: row.id,
+      orderId: row.orderId,
+      orderNumber: row.shipmentNumber,
+      carrier: (row.courierPartner || "SHIPROCKET").toUpperCase(),
+      carrierShipmentId: row.carrierShipmentId || void 0,
+      trackingNumber: row.trackingNumber || row.shipmentNumber,
+      awbCode: row.trackingNumber || "",
+      trackingUrl: row.trackingUrl || void 0,
+      shippingLabelUrl: row.labelUrl || void 0,
+      status: row.status || "MANIFESTED",
+      actualDeliveryDate: row.deliveredAt ? new Date(row.deliveredAt) : void 0,
+      createdAt: new Date(row.createdAt || Date.now()),
+      updatedAt: new Date(row.updatedAt || Date.now())
+    };
+  }
+  async createShipment(shipment) {
+    this.shipments.set(shipment.id, shipment);
+    const prisma2 = getPrismaClient();
+    if (prisma2?.shipment) {
+      try {
+        const orderExists = await prisma2.order.findUnique({ where: { id: shipment.orderId }, select: { id: true } });
+        if (orderExists) {
+          await prisma2.shipment.upsert({
+            where: { id: shipment.id },
+            create: {
+              id: shipment.id,
+              orderId: shipment.orderId,
+              shipmentNumber: shipment.orderNumber || `SHP-${Date.now()}`,
+              courierPartner: shipment.carrier,
+              carrierShipmentId: shipment.carrierShipmentId || null,
+              trackingNumber: shipment.awbCode || shipment.trackingNumber,
+              trackingUrl: shipment.trackingUrl || null,
+              labelUrl: shipment.shippingLabelUrl || null,
+              status: shipment.status,
+              shippedAt: /* @__PURE__ */ new Date()
+            },
+            update: {
+              courierPartner: shipment.carrier,
+              carrierShipmentId: shipment.carrierShipmentId || null,
+              trackingNumber: shipment.awbCode || shipment.trackingNumber,
+              trackingUrl: shipment.trackingUrl || null,
+              labelUrl: shipment.shippingLabelUrl || null,
+              status: shipment.status
+            }
+          });
+        }
+      } catch (err) {
+        console.warn("[ShippingRepo] Prisma createShipment warning:", err);
+      }
+    }
+    return shipment;
+  }
+  async findByOrderId(orderId) {
+    const prisma2 = getPrismaClient();
+    if (prisma2?.shipment) {
+      try {
+        const row = await prisma2.shipment.findFirst({
+          where: { orderId },
+          orderBy: { createdAt: "desc" }
+        });
+        if (row) {
+          const rec = this.mapPrismaShipment(row);
+          this.shipments.set(rec.id, rec);
+          return rec;
+        }
+      } catch {
+      }
+    }
+    for (const sh of this.shipments.values()) {
+      if (sh.orderId === orderId) return sh;
+    }
+    return null;
+  }
+  async findByTrackingNumber(trackingNumber) {
+    const clean = trackingNumber.trim();
+    const prisma2 = getPrismaClient();
+    if (prisma2?.shipment) {
+      try {
+        const row = await prisma2.shipment.findFirst({
+          where: {
+            OR: [
+              { trackingNumber: clean },
+              { shipmentNumber: clean }
+            ]
+          }
+        });
+        if (row) {
+          const rec = this.mapPrismaShipment(row);
+          this.shipments.set(rec.id, rec);
+          return rec;
+        }
+      } catch {
+      }
+    }
+    for (const sh of this.shipments.values()) {
+      if (sh.trackingNumber.toUpperCase() === clean.toUpperCase() || sh.awbCode.toUpperCase() === clean.toUpperCase()) {
+        return sh;
+      }
+    }
+    return null;
+  }
+  async findByAwbCode(awbCode) {
+    return this.findByTrackingNumber(awbCode);
+  }
+  async updateShipment(id, updates) {
+    const existing = this.shipments.get(id);
+    const prisma2 = getPrismaClient();
+    let base = existing;
+    if (!base && prisma2?.shipment) {
+      const row = await prisma2.shipment.findUnique({ where: { id } }).catch(() => null);
+      if (row) base = this.mapPrismaShipment(row);
+    }
+    if (!base) return null;
+    const updated = { ...base, ...updates, updatedAt: /* @__PURE__ */ new Date() };
+    this.shipments.set(id, updated);
+    if (prisma2?.shipment) {
+      try {
+        await prisma2.shipment.update({
+          where: { id },
+          data: {
+            courierPartner: updated.carrier,
+            carrierShipmentId: updated.carrierShipmentId || null,
+            trackingNumber: updated.awbCode || updated.trackingNumber,
+            trackingUrl: updated.trackingUrl || null,
+            labelUrl: updated.shippingLabelUrl || null,
+            status: updated.status,
+            deliveredAt: updated.actualDeliveryDate || null
+          }
+        });
+      } catch (err) {
+        console.warn("[ShippingRepo] Prisma updateShipment warning:", err);
+      }
+    }
+    return updated;
+  }
+  async addTrackingEvent(event) {
+    const list = this.trackingEvents.get(event.shipmentId) || [];
+    list.push(event);
+    this.trackingEvents.set(event.shipmentId, list);
+    const prisma2 = getPrismaClient();
+    if (prisma2?.shipmentTrackingEvent) {
+      try {
+        const shExists = await prisma2.shipment.findUnique({ where: { id: event.shipmentId }, select: { id: true } });
+        if (shExists) {
+          await prisma2.shipmentTrackingEvent.create({
+            data: {
+              id: event.id,
+              shipmentId: event.shipmentId,
+              status: event.status,
+              location: event.location || null,
+              activityDescription: event.description,
+              eventTimestamp: event.timestamp
+            }
+          });
+        }
+      } catch {
+      }
+    }
+  }
+  async getTrackingEvents(shipmentId) {
+    const prisma2 = getPrismaClient();
+    if (prisma2?.shipmentTrackingEvent) {
+      try {
+        const rows = await prisma2.shipmentTrackingEvent.findMany({
+          where: { shipmentId },
+          orderBy: { eventTimestamp: "asc" }
+        });
+        if (rows.length > 0) {
+          return rows.map((r) => ({
+            id: r.id,
+            shipmentId: r.shipmentId,
+            status: r.status,
+            location: r.location || "",
+            description: r.activityDescription,
+            timestamp: new Date(r.eventTimestamp)
+          }));
+        }
+      } catch {
+      }
+    }
+    return this.trackingEvents.get(shipmentId) || [];
+  }
+};
+var shippingRepository = new ShippingRepository();
+
+// server/repositories/logisticsPartnerRepository.ts
+import fs14 from "fs";
+init_prisma();
+init_storageHelper();
+var STORAGE_FILE = resolveSecureStorePath("logistics-partners.json", ".logistics-partners.json");
+var INITIAL_PARTNERS2 = [
+  {
+    id: "shiprocket",
+    carrierKey: "SHIPROCKET",
+    name: "Shiprocket Multi-Courier Hub",
+    logo: "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=100&q=80",
+    isEnabled: false,
+    isDefault: false,
+    environment: "SANDBOX",
+    apiEndpoint: "https://apiv2.shiprocket.in/v1/external",
+    apiKey: "",
+    apiSecret: "",
+    pickupWarehousePin: "",
+    trackingUrlTemplate: "https://shiprocket.co/tracking/{awb}",
+    priorityOrder: 1,
+    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
+    healthStatus: "AWAITING_CREDENTIALS",
+    testLatencyMs: 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  },
+  {
+    id: "delhivery",
+    carrierKey: "DELHIVERY",
+    name: "Delhivery Express Surface & Air",
+    logo: "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=100&q=80",
+    isEnabled: false,
+    isDefault: false,
+    environment: "SANDBOX",
+    apiEndpoint: "https://staging-express.delhivery.com/api",
+    apiToken: "",
+    pickupWarehousePin: "",
+    trackingUrlTemplate: "https://www.delhivery.com/track/package/{awb}",
+    priorityOrder: 2,
+    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
+    healthStatus: "AWAITING_CREDENTIALS",
+    testLatencyMs: 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  },
+  {
+    id: "bluedart",
+    carrierKey: "BLUEDART",
+    name: "Blue Dart Apex & Air Express",
+    logo: "https://images.unsplash.com/photo-1578575437130-527eed3abbec?w=100&q=80",
+    isEnabled: false,
+    isDefault: false,
+    environment: "SANDBOX",
+    apiEndpoint: "https://apigateway-sandbox.bluedart.com",
+    apiKey: "",
+    apiSecret: "",
+    pickupWarehousePin: "",
+    trackingUrlTemplate: "https://www.bluedart.com/tracking?trackNumber={awb}",
+    priorityOrder: 3,
+    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
+    healthStatus: "AWAITING_CREDENTIALS",
+    testLatencyMs: 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  },
+  {
+    id: "dtdc",
+    carrierKey: "DTDC",
+    name: "DTDC Courier & Cargo Express",
+    logo: "https://images.unsplash.com/photo-1616401784845-180882ba9ba8?w=100&q=80",
+    isEnabled: false,
+    isDefault: false,
+    environment: "SANDBOX",
+    apiEndpoint: "https://smarttrack.dtdc.com/ctsv2",
+    apiKey: "",
+    apiSecret: "",
+    pickupWarehousePin: "",
+    trackingUrlTemplate: "https://www.dtdc.in/tracking/shipment-tracking.asp?strCnno={awb}",
+    priorityOrder: 4,
+    capabilities: ["FORWARD", "COD", "TRACKING", "LABEL", "PICKUP"],
+    healthStatus: "AWAITING_CREDENTIALS",
+    testLatencyMs: 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  },
+  {
+    id: "xpressbees",
+    carrierKey: "XPRESSBEES",
+    name: "Xpressbees Logistics",
+    logo: "https://images.unsplash.com/photo-1566576912321-d58ddd7a6088?w=100&q=80",
+    isEnabled: false,
+    isDefault: false,
+    environment: "SANDBOX",
+    apiEndpoint: "https://shipment.xpressbees.com/api",
+    apiKey: "",
+    pickupWarehousePin: "",
+    trackingUrlTemplate: "https://www.xpressbees.com/track?awb={awb}",
+    priorityOrder: 5,
+    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
+    healthStatus: "AWAITING_CREDENTIALS",
+    testLatencyMs: 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  },
+  {
+    id: "ecom_express",
+    carrierKey: "ECOM_EXPRESS",
+    name: "Ecom Express EWS & EXS",
+    logo: "https://images.unsplash.com/photo-1519074069444-1ba4ea16e6f6?w=100&q=80",
+    isEnabled: false,
+    isDefault: false,
+    environment: "SANDBOX",
+    apiEndpoint: "https://api.ecomexpress.in",
+    apiKey: "",
+    pickupWarehousePin: "",
+    trackingUrlTemplate: "https://ecomexpress.in/tracking/?awb={awb}",
+    priorityOrder: 6,
+    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
+    healthStatus: "AWAITING_CREDENTIALS",
+    testLatencyMs: 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  },
+  {
+    id: "india_post",
+    carrierKey: "INDIA_POST",
+    name: "India Post Speed Post & Parcel",
+    logo: "https://images.unsplash.com/photo-1526367790999-0150786686a2?w=100&q=80",
+    isEnabled: false,
+    isDefault: false,
+    environment: "PRODUCTION",
+    apiEndpoint: "https://api.indiapost.gov.in/v1",
+    merchantId: "",
+    pickupWarehousePin: "",
+    trackingUrlTemplate: "https://www.indiapost.gov.in/_layouts/15/dpt.cpt.tracking/trackconsignment.aspx?consignNumber={awb}",
+    priorityOrder: 7,
+    capabilities: ["FORWARD", "COD", "TRACKING", "LABEL"],
+    healthStatus: "AWAITING_CREDENTIALS",
+    testLatencyMs: 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  },
+  {
+    id: "custom_carrier",
+    carrierKey: "CUSTOM",
+    name: "Custom REST Logistics Gateway",
+    logo: "https://images.unsplash.com/photo-1557804506-669a67965ba0?w=100&q=80",
+    isEnabled: false,
+    isDefault: false,
+    environment: "SANDBOX",
+    apiEndpoint: "",
+    apiKey: "",
+    pickupWarehousePin: "",
+    trackingUrlTemplate: "",
+    priorityOrder: 8,
+    capabilities: ["FORWARD", "REVERSE", "TRACKING", "LABEL", "PICKUP"],
+    healthStatus: "AWAITING_CREDENTIALS",
+    testLatencyMs: 0,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  }
+];
+var INITIAL_SETTINGS = {
+  allocationStrategy: "CHEAPEST",
+  pickupWarehouseName: "Primary Fulfillment Warehouse",
+  pickupWarehouseAddress: "",
+  pickupWarehouseCity: "",
+  pickupWarehouseState: "",
+  pickupWarehousePin: "",
+  pickupWarehousePhone: "",
+  defaultOriginPin: "",
+  autoManifestOnPaid: false,
+  notifyCustomerOnDispatch: true,
+  preferredCarrierPriority: ["SHIPROCKET", "DELHIVERY", "BLUEDART", "DTDC", "XPRESSBEES", "ECOM_EXPRESS", "INDIA_POST"],
+  weightBufferGrams: 50
+};
+function isConfigured(p) {
+  const k = p.apiKey?.trim();
+  const s = p.apiSecret?.trim();
+  const t = p.apiToken?.trim();
+  if (!k && !s && !t) return false;
+  if (k && k.includes("\u2022\u2022\u2022\u2022") || s && s.includes("\u2022\u2022\u2022\u2022") || t && t.includes("\u2022\u2022\u2022\u2022")) return false;
+  if (k?.startsWith("sandbox_sr_") || k?.startsWith("BD_CUST_") || k?.startsWith("DTDC_API_") || k?.startsWith("XB_CLIENT_") || k?.startsWith("ECOM_USER_")) return false;
+  return true;
+}
+var LogisticsPartnerRepository = class {
+  constructor() {
+    this.partners = /* @__PURE__ */ new Map();
+    this.settings = { ...INITIAL_SETTINGS };
+    this.loadFromStorage();
+  }
+  encryptPartnerForDisk(p) {
+    return {
+      ...p,
+      apiKey: p.apiKey ? encryptFieldValue(p.apiKey) : "",
+      apiSecret: p.apiSecret ? encryptFieldValue(p.apiSecret) : "",
+      apiToken: p.apiToken ? encryptFieldValue(p.apiToken) : "",
+      webhookSecret: p.webhookSecret ? encryptFieldValue(p.webhookSecret) : ""
+    };
+  }
+  decryptPartnerFromDisk(p) {
+    return {
+      ...p,
+      apiKey: decryptFieldValue(p.apiKey),
+      apiSecret: decryptFieldValue(p.apiSecret),
+      apiToken: decryptFieldValue(p.apiToken),
+      webhookSecret: decryptFieldValue(p.webhookSecret)
+    };
+  }
+  loadFromStorage() {
+    try {
+      if (fs14.existsSync(STORAGE_FILE)) {
+        const data = JSON.parse(fs14.readFileSync(STORAGE_FILE, "utf-8"));
+        if (Array.isArray(data.partners) && data.partners.length > 0) {
+          data.partners.forEach((rawPartner) => {
+            const p = this.decryptPartnerFromDisk(rawPartner);
+            if (!isConfigured(p)) {
+              p.healthStatus = "AWAITING_CREDENTIALS";
+              p.testLatencyMs = 0;
+            }
+            this.partners.set(p.id, p);
+          });
+        } else {
+          INITIAL_PARTNERS2.forEach((p) => this.partners.set(p.id, { ...p }));
+        }
+        if (data.settings) {
+          this.settings = { ...INITIAL_SETTINGS, ...data.settings };
+        }
+        return;
+      }
+    } catch (e) {
+      console.warn("[LogisticsRepo] Storage load note:", e);
+    }
+    INITIAL_PARTNERS2.forEach((p) => this.partners.set(p.id, { ...p }));
+    this.persistToStorage(false);
+  }
+  persistToStorage(syncDb = true) {
+    try {
+      const encryptedPartners = Array.from(this.partners.values()).map((p) => this.encryptPartnerForDisk(p));
+      const data = {
+        partners: encryptedPartners,
+        settings: this.settings,
+        savedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      const tmp = `${STORAGE_FILE}.${process.pid}.${Date.now()}.tmp`;
+      fs14.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
+      fs14.renameSync(tmp, STORAGE_FILE);
+      if (syncDb) {
+        const prisma2 = getPrismaClient();
+        if (prisma2?.websiteSetting) {
+          prisma2.websiteSetting.upsert({
+            where: { key: "logistics.partners.config" },
+            create: {
+              key: "logistics.partners.config",
+              value: JSON.stringify(data),
+              group: "SHIPPING",
+              isPublic: false,
+              description: "Encrypted carrier partner configs and global logistics warehouse settings"
+            },
+            update: {
+              value: JSON.stringify(data)
+            }
+          }).catch(() => {
+          });
+        }
+      }
+    } catch (err) {
+      console.error("[LogisticsRepo] Failed to persist configuration:", err);
+    }
+  }
+  async getAll() {
+    return Array.from(this.partners.values()).sort((a, b) => a.priorityOrder - b.priorityOrder);
+  }
+  async getById(id) {
+    return this.partners.get(id) || null;
+  }
+  async getByCarrierKey(carrierKey) {
+    for (const p of this.partners.values()) {
+      if (p.carrierKey === carrierKey) return p;
+    }
+    return null;
+  }
+  async getDefault() {
+    for (const p of this.partners.values()) {
+      if (p.isDefault && p.isEnabled) return p;
+    }
+    const enabled = Array.from(this.partners.values()).filter((p) => p.isEnabled);
+    return enabled[0] || null;
+  }
+  async create(payload) {
+    if (!payload.name?.trim()) {
+      throw new Error("Courier name is required.");
+    }
+    const carrierKey = (payload.carrierKey || "CUSTOM_REST").toUpperCase();
+    const id = payload.id || `courier-${carrierKey.toLowerCase()}-${Date.now()}`;
+    if (this.partners.has(id)) {
+      throw new Error(`Carrier with ID "${id}" already exists.`);
+    }
+    const newPartner = {
+      id,
+      carrierKey,
+      name: payload.name.trim(),
+      logo: payload.logo || "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=100&q=80",
+      isEnabled: payload.isEnabled ?? false,
+      isDefault: false,
+      environment: payload.environment || "SANDBOX",
+      apiEndpoint: payload.apiEndpoint || "",
+      apiKey: payload.apiKey || "",
+      apiSecret: payload.apiSecret || "",
+      apiToken: payload.apiToken || "",
+      webhookSecret: payload.webhookSecret || "",
+      pickupWarehousePin: payload.pickupWarehousePin || this.settings.defaultOriginPin || "",
+      trackingUrlTemplate: payload.trackingUrlTemplate || "",
+      priorityOrder: payload.priorityOrder || this.partners.size + 1,
+      capabilities: payload.capabilities || ["FORWARD", "TRACKING", "LABEL"],
+      healthStatus: "AWAITING_CREDENTIALS",
+      testLatencyMs: 0,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    this.partners.set(id, newPartner);
+    this.persistToStorage();
+    return newPartner;
+  }
+  async delete(id) {
+    const partner = this.partners.get(id);
+    if (!partner) {
+      throw new Error("Logistics partner not found.");
+    }
+    if (partner.isDefault) {
+      throw new Error("Cannot delete the default courier partner. Set another courier as default first.");
+    }
+    try {
+      const allOrders = await orderRepository.getAll();
+      const activeShipments = allOrders.filter(
+        (o) => (o.courierPartner?.toLowerCase() === partner.carrierKey.toLowerCase() || o.courierPartner?.toLowerCase() === partner.id.toLowerCase() || o.courierPartner?.toLowerCase() === partner.name.toLowerCase()) && ["CONFIRMED", "PROCESSING", "PACKED", "SHIPPED", "OUT_FOR_DELIVERY"].includes(o.fulfillmentStatus)
+      );
+      if (activeShipments.length > 0) {
+        throw new Error(`Cannot delete ${partner.name}: ${activeShipments.length} active shipment(s) currently assigned. Please deactivate the courier instead or complete/reassign those shipments.`);
+      }
+    } catch (err) {
+      if (err.message?.includes("Cannot delete")) throw err;
+      console.warn("[LogisticsRepo] Active shipment check warning:", err);
+    }
+    this.partners.delete(id);
+    this.persistToStorage();
+    return true;
+  }
+  async update(id, updates) {
+    const existing = this.partners.get(id);
+    if (!existing) return null;
+    const cleanField = (newVal, oldVal) => {
+      if (newVal === void 0) return oldVal;
+      const trimmed = newVal.trim();
+      if (!trimmed || trimmed.includes("\u2022\u2022\u2022\u2022")) return oldVal;
+      return trimmed;
+    };
+    const updated = {
+      ...existing,
+      ...updates,
+      id: existing.id,
+      carrierKey: updates.carrierKey || existing.carrierKey,
+      apiKey: cleanField(updates.apiKey, existing.apiKey),
+      apiSecret: cleanField(updates.apiSecret, existing.apiSecret),
+      apiToken: cleanField(updates.apiToken, existing.apiToken),
+      webhookSecret: cleanField(updates.webhookSecret, existing.webhookSecret),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (!isConfigured(updated)) {
+      if (updated.healthStatus === "HEALTHY") {
+        updated.healthStatus = "AWAITING_CREDENTIALS";
+      }
+    }
+    this.partners.set(id, updated);
+    this.persistToStorage();
+    return updated;
+  }
+  async toggleActive(id, isEnabled) {
+    const existing = this.partners.get(id);
+    if (!existing) return null;
+    existing.isEnabled = typeof isEnabled === "boolean" ? isEnabled : !existing.isEnabled;
+    existing.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    this.persistToStorage();
+    return existing;
+  }
+  async setDefault(id) {
+    const target = this.partners.get(id);
+    if (!target) return null;
+    for (const p of this.partners.values()) {
+      p.isDefault = p.id === id;
+    }
+    target.isEnabled = true;
+    target.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    this.persistToStorage();
+    return target;
+  }
+  async getSettings() {
+    return { ...this.settings };
+  }
+  async updateSettings(updates) {
+    this.settings = { ...this.settings, ...updates };
+    if (updates.pickupWarehousePin || updates.defaultOriginPin) {
+      const pin = updates.pickupWarehousePin || updates.defaultOriginPin;
+      for (const p of this.partners.values()) {
+        p.pickupWarehousePin = pin || "";
+      }
+    }
+    this.persistToStorage();
+    return { ...this.settings };
+  }
+  maskConfig(config) {
+    return {
+      ...config,
+      apiKey: config.apiKey ? config.apiKey.length > 8 ? `${config.apiKey.slice(0, 4)}\u2022\u2022\u2022\u2022${config.apiKey.slice(-4)}` : "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : void 0,
+      apiSecret: config.apiSecret ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : void 0,
+      apiToken: config.apiToken ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : void 0,
+      webhookSecret: config.webhookSecret ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : void 0
+    };
+  }
+};
+var logisticsPartnerRepository = new LogisticsPartnerRepository();
+
+// server/services/notifications/orderNotificationService.ts
+init_storageHelper();
+init_resendEmailService();
+init_whatsappCloudService();
+
+// server/services/notifications/orderEmailTemplates.ts
+init_orderWhatsAppTemplates();
+function escapeHtml2(raw) {
+  return String(raw ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function getSafeAppUrl() {
+  const raw = String(process.env.APP_URL || process.env.SITE_URL || "https://thetoriwearstore.in").trim();
+  const safe = sanitizeTrackingUrl(raw) || "https://thetoriwearstore.in";
+  return safe.replace(/\/+$/, "");
+}
+function formatPaymentMethodLabel(order) {
+  const method = String(order.paymentMethod || "").toUpperCase();
+  if (method === "COD") return "Cash on Delivery (COD)";
+  if (method === "UPI") return "UPI (Prepaid)";
+  if (method === "CARD" || method === "CREDIT_CARD" || method === "DEBIT_CARD") return "Card (Prepaid)";
+  if (method === "NET_BANKING" || method === "NETBANKING") return "Net Banking (Prepaid)";
+  return `${method || "Online"} (${String(order.paymentStatus || "").toUpperCase() === "PAID" ? "Paid" : "Prepaid"})`;
+}
+function buildItemsTableHtml(order) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  if (items.length === 0) return "";
+  const rows = items.map(
+    (it) => `<tr>
+        <td style="padding:10px 8px;border-bottom:1px solid #27272a;font-size:13px;color:#f4f4f5;">
+          <div style="font-weight:700;color:#ffffff;">${escapeHtml2(it.productName)}${it.isCustomDesign ? ' <span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#7c2d12;color:#fed7aa;">CUSTOM PNG PRINT</span>' : ""}</div>
+          <div style="font-size:11px;color:#a1a1aa;margin-top:2px;">Size: ${escapeHtml2(it.size)}${it.color ? ` \u2022 ${escapeHtml2(it.color)}` : ""}${it.customPlacement ? ` \u2022 Print: ${escapeHtml2(it.customPlacement)}` : ""}${it.customPrintSize ? ` \u2022 Design Size: ${escapeHtml2(it.customPrintSize)}` : ""}</div>
+          ${it.customNotes ? `<div style="font-size:11px;color:#d4d4d8;margin-top:2px;">Instructions: ${escapeHtml2(it.customNotes)}</div>` : ""}
+        </td>
+        <td align="center" style="padding:10px 8px;border-bottom:1px solid #27272a;font-size:13px;color:#d4d4d8;">${Number(it.quantity || 1)}</td>
+        <td align="right" style="padding:10px 8px;border-bottom:1px solid #27272a;font-size:13px;font-weight:700;color:#ffffff;">${escapeHtml2(formatInrAmount(it.totalPrice))}</td>
+      </tr>`
+  ).join("");
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0;border-collapse:collapse;">
+    <thead>
+      <tr>
+        <th align="left" style="padding:8px;border-bottom:1px solid #3f3f46;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#a1a1aa;">Item</th>
+        <th align="center" style="padding:8px;border-bottom:1px solid #3f3f46;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#a1a1aa;">Qty</th>
+        <th align="right" style="padding:8px;border-bottom:1px solid #3f3f46;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#a1a1aa;">Total</th>
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+function buildTotalsHtml(order) {
+  const discountRow = Number(order.discount || 0) > 0 ? `<tr>
+          <td style="padding:4px 0;font-size:13px;color:#a1a1aa;">Discount${order.discountCode ? ` (${escapeHtml2(order.discountCode)})` : ""}</td>
+          <td align="right" style="padding:4px 0;font-size:13px;color:#4ade80;">-${escapeHtml2(formatInrAmount(order.discount))}</td>
+        </tr>` : "";
+  const shippingLabel = Number(order.shippingFee || 0) > 0 ? formatInrAmount(order.shippingFee) : "FREE";
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:12px 0 20px;border-top:1px solid #27272a;padding-top:12px;">
+    <tr>
+      <td style="padding:4px 0;font-size:13px;color:#a1a1aa;">Subtotal</td>
+      <td align="right" style="padding:4px 0;font-size:13px;color:#e4e4e7;">${escapeHtml2(formatInrAmount(order.subtotal))}</td>
+    </tr>
+    ${discountRow}
+    <tr>
+      <td style="padding:4px 0;font-size:13px;color:#a1a1aa;">Shipping</td>
+      <td align="right" style="padding:4px 0;font-size:13px;color:#e4e4e7;">${escapeHtml2(shippingLabel)}</td>
+    </tr>
+    <tr>
+      <td style="padding:10px 0 4px;font-size:15px;font-weight:800;color:#ffffff;border-top:1px solid #27272a;">Total</td>
+      <td align="right" style="padding:10px 0 4px;font-size:16px;font-weight:800;color:#ff2028;border-top:1px solid #27272a;">${escapeHtml2(formatInrAmount(order.total))}</td>
+    </tr>
+    <tr>
+      <td style="padding:2px 0;font-size:12px;color:#a1a1aa;">Payment Method</td>
+      <td align="right" style="padding:2px 0;font-size:12px;color:#d4d4d8;">${escapeHtml2(formatPaymentMethodLabel(order))}</td>
+    </tr>
+  </table>`;
+}
+function buildItemsText(order) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  const lines = items.map(
+    (it) => `- ${it.productName}${it.isCustomDesign ? " [CUSTOM PNG PRINT]" : ""} (${it.size}${it.color ? `, ${it.color}` : ""}${it.customPlacement ? `, ${it.customPlacement}` : ""}${it.customPrintSize ? `, Design: ${it.customPrintSize}` : ""}) x${it.quantity || 1} \u2014 ${formatInrAmount(it.totalPrice)}`
+  );
+  lines.push(`Subtotal: ${formatInrAmount(order.subtotal)}`);
+  if (Number(order.discount || 0) > 0) {
+    lines.push(`Discount${order.discountCode ? ` (${order.discountCode})` : ""}: -${formatInrAmount(order.discount)}`);
+  }
+  lines.push(`Shipping: ${Number(order.shippingFee || 0) > 0 ? formatInrAmount(order.shippingFee) : "FREE"}`);
+  lines.push(`Total: ${formatInrAmount(order.total)}`);
+  lines.push(`Payment Method: ${formatPaymentMethodLabel(order)}`);
+  return lines.join("\n");
+}
+function buildAddressHtml(order) {
+  const addr = order.shippingAddress;
+  if (!addr || !addr.addressLine1 && !addr.city) return "";
+  const parts = [
+    addr.fullName || order.customerName,
+    addr.addressLine1,
+    addr.addressLine2,
+    [addr.city, addr.state, addr.pincode].filter(Boolean).join(", "),
+    addr.country || "India"
+  ].filter(Boolean);
+  return `<div style="margin:16px 0;padding:14px 16px;background:#181822;border:1px solid #27272a;border-radius:10px;">
+    <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#a1a1aa;font-weight:700;margin-bottom:6px;">Delivery Address</div>
+    <div style="font-size:13px;line-height:1.5;color:#e4e4e7;">${parts.map(escapeHtml2).join("<br/>")}</div>
+  </div>`;
+}
+function wrapEmailLayout(params) {
+  const safeCtaUrl = sanitizeTrackingUrl(params.ctaUrl);
+  const ctaHtml = params.ctaLabel && safeCtaUrl ? `<div style="margin:24px 0;">
+          <a href="${escapeHtml2(safeCtaUrl)}" style="display:inline-block;padding:12px 24px;background:#ff2028;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;border-radius:10px;letter-spacing:1px;text-transform:uppercase;">${escapeHtml2(params.ctaLabel)}</a>
+        </div>` : "";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#07070b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07070b;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width:600px;background:#111118;border:1px solid #27272a;border-radius:16px;padding:30px;">
+          <tr>
+            <td>
+              <div style="font-size:11px;letter-spacing:3px;color:#ff2028;font-weight:800;text-transform:uppercase;">TORIWEAR \u2022 ${escapeHtml2(params.badge)}</div>
+              <h1 style="margin:10px 0 8px;font-size:24px;line-height:1.25;color:#ffffff;font-weight:800;">${escapeHtml2(params.headline)}</h1>
+              <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#d4d4d8;">${escapeHtml2(params.intro)}</p>
+              <div style="display:inline-block;padding:8px 14px;background:#181822;border:1px solid #27272a;border-radius:8px;font-size:12px;color:#e4e4e7;margin-bottom:8px;">
+                Order ID: <strong style="color:#ffffff;font-family:monospace;">${escapeHtml2(params.orderNumber)}</strong>
+              </div>
+              ${params.bodyHtml}
+              ${ctaHtml}
+              <hr style="border:none;border-top:1px solid #27272a;margin:24px 0;" />
+              <p style="margin:0;font-size:11px;line-height:1.6;color:#71717a;">
+                This is a transactional service email regarding your TORIWEAR order ${escapeHtml2(params.orderNumber)}.<br/>
+                Need help? Reply to this email or contact our support team.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+function buildOrderTransactionalEmail(eventType, context) {
+  const { order } = context;
+  const appUrl = getSafeAppUrl();
+  const orderNumber = order.orderNumber || order.id;
+  const customerName = order.customerName || "Customer";
+  const courierPartner = context.courierPartner || order.courierPartner || "TORIWEAR Logistics Partner";
+  const trackingNumber = context.trackingNumber || order.awbNumber || order.courierTrackingNumber || "";
+  const trackingUrl = sanitizeTrackingUrl(context.trackingUrl);
+  switch (eventType) {
+    case "ORDER_CONFIRMED": {
+      const isCod = String(order.paymentMethod || "").toUpperCase() === "COD";
+      const subject = `Order Confirmed: ${orderNumber} \u2014 TORIWEAR`;
+      const intro = isCod ? `Hi ${customerName}, your Cash on Delivery order has been confirmed and is now being prepared for dispatch. Please keep ${formatInrAmount(order.total)} ready at delivery.` : `Hi ${customerName}, thank you! Your payment has been verified and your TORIWEAR order is confirmed.`;
+      const bodyHtml = `${buildItemsTableHtml(order)}${buildTotalsHtml(order)}${buildAddressHtml(order)}`;
+      const html = wrapEmailLayout({
+        badge: "ORDER CONFIRMED",
+        headline: "YOUR ORDER IS CONFIRMED.",
+        intro,
+        bodyHtml,
+        ctaLabel: "Track Your Order",
+        ctaUrl: `${appUrl}/track-order`,
+        orderNumber
+      });
+      const text = [
+        `TORIWEAR \u2014 ORDER CONFIRMED (${orderNumber})`,
+        "",
+        intro,
+        "",
+        buildItemsText(order),
+        "",
+        `Track your order: ${appUrl}/track-order`
+      ].join("\n");
+      return { subject, html, text };
+    }
+    case "ORDER_CANCELLED": {
+      const reason = context.cancellationReason || order.cancellationReason || "Cancelled per request";
+      const refund = assessOrderCancellationRefund(order);
+      const subject = `Order Cancelled: ${orderNumber} \u2014 TORIWEAR`;
+      const intro = `Hi ${customerName}, your TORIWEAR order ${orderNumber} has been cancelled.`;
+      const cancellationBoxHtml = `<div style="margin:16px 0;padding:16px;background:#1a1114;border:1px solid #7f1d1d;border-radius:12px;">
+        <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#fca5a5;font-weight:700;">Cancellation & Refund Details</div>
+        <p style="margin:8px 0 6px;font-size:13px;color:#f4f4f5;"><strong>Reason:</strong> ${escapeHtml2(reason)}</p>
+        <p style="margin:6px 0 4px;font-size:13px;color:#f4f4f5;"><strong>Refund Status:</strong> ${escapeHtml2(refund.shortLabel)}</p>
+        <p style="margin:6px 0 0;font-size:13px;line-height:1.5;color:#d4d4d8;">${escapeHtml2(refund.emailSummary)}</p>
+      </div>`;
+      const bodyHtml = `${cancellationBoxHtml}${buildItemsTableHtml(order)}${buildTotalsHtml(order)}`;
+      const html = wrapEmailLayout({
+        badge: "ORDER CANCELLED",
+        headline: "YOUR ORDER HAS BEEN CANCELLED.",
+        intro,
+        bodyHtml,
+        ctaLabel: "Visit TORIWEAR",
+        ctaUrl: appUrl,
+        orderNumber
+      });
+      const text = [
+        `TORIWEAR \u2014 ORDER CANCELLED (${orderNumber})`,
+        "",
+        intro,
+        `Reason: ${reason}`,
+        `Refund Status: ${refund.shortLabel}`,
+        refund.emailSummary,
+        "",
+        buildItemsText(order)
+      ].join("\n");
+      return { subject, html, text };
+    }
+    case "ORDER_SHIPPED": {
+      const subject = `Order Shipped: ${orderNumber} \u2014 TORIWEAR`;
+      const intro = `Hi ${customerName}, your TORIWEAR order has been dispatched and is on its way to you.`;
+      const trackingBoxHtml = `<div style="margin:16px 0;padding:16px;background:#131922;border:1px solid #273449;border-radius:12px;">
+        <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#93c5fd;font-weight:700;">Shipment Tracking</div>
+        <p style="margin:8px 0 4px;font-size:13px;color:#f4f4f5;"><strong>Courier Partner:</strong> ${escapeHtml2(courierPartner)}</p>
+        ${trackingNumber ? `<p style="margin:4px 0 4px;font-size:13px;color:#f4f4f5;"><strong>Tracking / AWB Number:</strong> <span style="font-family:monospace;">${escapeHtml2(trackingNumber)}</span></p>` : ""}
+        ${trackingUrl ? `<p style="margin:6px 0 0;font-size:12px;color:#93c5fd;word-break:break-all;">Tracking Link: <a href="${escapeHtml2(trackingUrl)}" style="color:#93c5fd;">${escapeHtml2(trackingUrl)}</a></p>` : ""}
+      </div>`;
+      const bodyHtml = `${trackingBoxHtml}${buildItemsTableHtml(order)}${buildAddressHtml(order)}`;
+      const html = wrapEmailLayout({
+        badge: "ORDER SHIPPED",
+        headline: "YOUR ORDER IS ON THE MOVE.",
+        intro,
+        bodyHtml,
+        ctaLabel: trackingUrl ? "Track Shipment Live" : "Track Your Order",
+        ctaUrl: trackingUrl || `${appUrl}/track-order`,
+        orderNumber
+      });
+      const text = [
+        `TORIWEAR \u2014 ORDER SHIPPED (${orderNumber})`,
+        "",
+        intro,
+        `Courier Partner: ${courierPartner}`,
+        trackingNumber ? `Tracking / AWB Number: ${trackingNumber}` : "",
+        trackingUrl ? `Tracking URL: ${trackingUrl}` : `Track Order: ${appUrl}/track-order`,
+        "",
+        buildItemsText(order)
+      ].filter(Boolean).join("\n");
+      return { subject, html, text };
+    }
+    case "ORDER_OUT_FOR_DELIVERY": {
+      const isCod = String(order.paymentMethod || "").toUpperCase() === "COD" && String(order.paymentStatus || "").toUpperCase() !== "PAID";
+      const subject = `Out for Delivery: ${orderNumber} \u2014 TORIWEAR`;
+      const intro = isCod ? `Hi ${customerName}, your TORIWEAR order is out for delivery today! Please keep ${formatInrAmount(order.total)} ready for Cash on Delivery.` : `Hi ${customerName}, great news \u2014 your TORIWEAR order is out for delivery today!`;
+      const trackingBoxHtml = `<div style="margin:16px 0;padding:16px;background:#1a1710;border:1px solid #78350f;border-radius:12px;">
+        <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#fcd34d;font-weight:700;">Out for Delivery</div>
+        <p style="margin:8px 0 4px;font-size:13px;color:#f4f4f5;"><strong>Courier Partner:</strong> ${escapeHtml2(courierPartner)}</p>
+        ${trackingNumber ? `<p style="margin:4px 0 4px;font-size:13px;color:#f4f4f5;"><strong>Tracking / AWB Number:</strong> <span style="font-family:monospace;">${escapeHtml2(trackingNumber)}</span></p>` : ""}
+        ${trackingUrl ? `<p style="margin:6px 0 0;font-size:12px;color:#fcd34d;word-break:break-all;">Tracking Link: <a href="${escapeHtml2(trackingUrl)}" style="color:#fcd34d;">${escapeHtml2(trackingUrl)}</a></p>` : ""}
+      </div>`;
+      const bodyHtml = `${trackingBoxHtml}${buildAddressHtml(order)}`;
+      const html = wrapEmailLayout({
+        badge: "OUT FOR DELIVERY",
+        headline: "ARRIVING AT YOUR DOORSTEP TODAY.",
+        intro,
+        bodyHtml,
+        ctaLabel: trackingUrl ? "Track Delivery Live" : "Track Your Order",
+        ctaUrl: trackingUrl || `${appUrl}/track-order`,
+        orderNumber
+      });
+      const text = [
+        `TORIWEAR \u2014 OUT FOR DELIVERY (${orderNumber})`,
+        "",
+        intro,
+        `Courier Partner: ${courierPartner}`,
+        trackingNumber ? `Tracking / AWB Number: ${trackingNumber}` : "",
+        trackingUrl ? `Tracking URL: ${trackingUrl}` : `Track Order: ${appUrl}/track-order`
+      ].filter(Boolean).join("\n");
+      return { subject, html, text };
+    }
+    case "ORDER_DELIVERED": {
+      const subject = `Order Delivered: ${orderNumber} \u2014 TORIWEAR`;
+      const intro = `Hi ${customerName}, your TORIWEAR order ${orderNumber} has been delivered. We hope you love your new drop!`;
+      const deliveredBoxHtml = `<div style="margin:16px 0;padding:16px;background:#0f1c15;border:1px solid #166534;border-radius:12px;">
+        <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#86efac;font-weight:700;">Delivered Successfully</div>
+        <p style="margin:8px 0 0;font-size:13px;color:#e4e4e7;">Delivered via <strong>${escapeHtml2(courierPartner)}</strong>${trackingNumber ? ` (AWB: <span style="font-family:monospace;">${escapeHtml2(trackingNumber)}</span>)` : ""}.</p>
+      </div>`;
+      const bodyHtml = `${deliveredBoxHtml}${buildItemsTableHtml(order)}${buildTotalsHtml(order)}`;
+      const html = wrapEmailLayout({
+        badge: "ORDER DELIVERED",
+        headline: "YOUR DROP HAS ARRIVED.",
+        intro,
+        bodyHtml,
+        ctaLabel: "Shop More Drops",
+        ctaUrl: appUrl,
+        orderNumber
+      });
+      const text = [
+        `TORIWEAR \u2014 ORDER DELIVERED (${orderNumber})`,
+        "",
+        intro,
+        `Courier Partner: ${courierPartner}`,
+        trackingNumber ? `Tracking / AWB Number: ${trackingNumber}` : "",
+        "",
+        buildItemsText(order)
+      ].filter(Boolean).join("\n");
+      return { subject, html, text };
+    }
+  }
+}
+
+// server/services/notifications/orderNotificationService.ts
+init_orderWhatsAppTemplates();
+var FALLBACK_DELIVERIES_PATH = resolveSecureStorePath(
+  "order-notification-deliveries.json",
+  ".order-notification-deliveries.json"
+);
+var idempotencyLocks = /* @__PURE__ */ new Map();
+var pendingDispatches = /* @__PURE__ */ new Set();
+async function acquireIdempotencyLock(key) {
+  while (idempotencyLocks.has(key)) {
+    await idempotencyLocks.get(key);
+  }
+  let release;
+  const p = new Promise((resolve) => {
+    release = resolve;
+  });
+  idempotencyLocks.set(key, p);
+  return () => {
+    idempotencyLocks.delete(key);
+    release();
+  };
+}
+function buildOrderNotificationIdempotencyKey(orderId, eventType, channel) {
+  return `order:${String(orderId).trim()}:${eventType}:${channel}`;
+}
+function maskEmail2(email) {
+  const clean = String(email || "").trim().toLowerCase();
+  const [local, domain] = clean.split("@");
+  if (!local || !domain) return "***";
+  const visible = local.length <= 2 ? local[0] : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+function maskPhone2(phone) {
+  const digits = String(phone || "").replace(/[^\d]/g, "");
+  if (digits.length < 4) return "***";
+  return `+${digits.slice(0, 2)}****${digits.slice(-4)}`;
+}
+function isValidEmail2(email) {
+  const clean = String(email || "").trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+}
+var FallbackDeliveryStore = class {
+  constructor() {
+    this.map = /* @__PURE__ */ new Map();
+    this.loaded = false;
+  }
+  load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    try {
+      if (fs15.existsSync(FALLBACK_DELIVERIES_PATH)) {
+        const raw = fs15.readFileSync(FALLBACK_DELIVERIES_PATH, "utf-8");
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          for (const item of arr) {
+            if (item?.id) {
+              this.map.set(item.id, {
+                ...item,
+                lastAttemptAt: item.lastAttemptAt ? new Date(item.lastAttemptAt) : null,
+                sentAt: item.sentAt ? new Date(item.sentAt) : null,
+                deliveredAt: item.deliveredAt ? new Date(item.deliveredAt) : null,
+                readAt: item.readAt ? new Date(item.readAt) : null,
+                createdAt: new Date(item.createdAt || Date.now()),
+                updatedAt: new Date(item.updatedAt || Date.now())
+              });
+            }
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  persist() {
+    try {
+      const dir = path13.dirname(FALLBACK_DELIVERIES_PATH);
+      if (!fs15.existsSync(dir)) fs15.mkdirSync(dir, { recursive: true });
+      const tmp = `${FALLBACK_DELIVERIES_PATH}.${process.pid}.${Date.now()}.tmp`;
+      fs15.writeFileSync(tmp, JSON.stringify(Array.from(this.map.values()), null, 2), "utf-8");
+      fs15.renameSync(tmp, FALLBACK_DELIVERIES_PATH);
+    } catch {
+    }
+  }
+  findByIdempotencyKey(key) {
+    this.load();
+    for (const rec of this.map.values()) {
+      if (rec.idempotencyKey === key) return { ...rec };
+    }
+    return null;
+  }
+  findById(id) {
+    this.load();
+    const rec = this.map.get(id);
+    return rec ? { ...rec } : null;
+  }
+  listByOrderId(orderId) {
+    this.load();
+    const out = [];
+    for (const rec of this.map.values()) {
+      if (rec.orderId === orderId) out.push({ ...rec });
+    }
+    return out.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+  createUnique(rec) {
+    this.load();
+    const existing = this.findByIdempotencyKey(rec.idempotencyKey);
+    if (existing) return { created: false, record: existing };
+    this.map.set(rec.id, { ...rec });
+    this.persist();
+    return { created: true, record: { ...rec } };
+  }
+  update(id, patch) {
+    this.load();
+    const existing = this.map.get(id);
+    if (!existing) return null;
+    const merged = {
+      ...existing,
+      ...patch,
+      updatedAt: /* @__PURE__ */ new Date()
+    };
+    this.map.set(id, merged);
+    this.persist();
+    return { ...merged };
+  }
+  reset() {
+    this.map.clear();
+    this.loaded = true;
+    try {
+      if (fs15.existsSync(FALLBACK_DELIVERIES_PATH)) {
+        fs15.unlinkSync(FALLBACK_DELIVERIES_PATH);
+      }
+    } catch {
+    }
+  }
+};
+var fallbackStore = new FallbackDeliveryStore();
+function mapPrismaDelivery(row) {
+  return {
+    id: row.id,
+    orderId: row.orderId || "",
+    eventType: row.eventType,
+    channel: row.channel,
+    recipientMask: row.recipientMask,
+    providerName: row.providerName,
+    providerMessageId: row.providerMessageId ?? null,
+    idempotencyKey: row.idempotencyKey,
+    status: row.status,
+    attemptCount: Number(row.attemptCount || 0),
+    lastAttemptAt: row.lastAttemptAt ? new Date(row.lastAttemptAt) : null,
+    sentAt: row.sentAt ? new Date(row.sentAt) : null,
+    deliveredAt: row.deliveredAt ? new Date(row.deliveredAt) : null,
+    readAt: row.readAt ? new Date(row.readAt) : null,
+    failureReason: row.failureReason ?? null,
+    providerResponseJson: row.providerResponseJson ?? null,
+    metadataJson: row.metadataJson ?? null,
+    createdAt: new Date(row.createdAt || Date.now()),
+    updatedAt: new Date(row.updatedAt || Date.now())
+  };
+}
+async function claimDeliveryRecord(params) {
+  const prisma2 = getPrismaClient();
+  const id = `odel-${Date.now()}-${crypto12.randomBytes(6).toString("hex")}`;
+  const now = /* @__PURE__ */ new Date();
+  if (prisma2?.notificationDelivery) {
+    try {
+      const existing = await prisma2.notificationDelivery.findUnique({
+        where: { idempotencyKey: params.idempotencyKey }
+      });
+      if (existing) {
+        return { claimed: false, delivery: mapPrismaDelivery(existing), storage: "prisma" };
+      }
+      const created = await prisma2.notificationDelivery.create({
+        data: {
+          id,
+          subscriberId: null,
+          campaignId: null,
+          orderId: params.orderId,
+          eventType: params.eventType,
+          channel: params.channel,
+          recipientMask: params.recipientMask,
+          providerName: params.providerName,
+          idempotencyKey: params.idempotencyKey,
+          status: "PENDING",
+          attemptCount: 0,
+          metadataJson: params.metadataJson
+        }
+      });
+      return { claimed: true, delivery: mapPrismaDelivery(created), storage: "prisma" };
+    } catch (err) {
+      if (err?.code === "P2002") {
+        const raced = await prisma2.notificationDelivery.findUnique({ where: { idempotencyKey: params.idempotencyKey } }).catch(() => null);
+        if (raced) {
+          return { claimed: false, delivery: mapPrismaDelivery(raced), storage: "prisma" };
+        }
+        return {
+          claimed: false,
+          delivery: {
+            id,
+            orderId: params.orderId,
+            eventType: params.eventType,
+            channel: params.channel,
+            recipientMask: params.recipientMask,
+            providerName: params.providerName,
+            providerMessageId: null,
+            idempotencyKey: params.idempotencyKey,
+            status: "SENT",
+            attemptCount: 1,
+            lastAttemptAt: now,
+            sentAt: now,
+            deliveredAt: null,
+            readAt: null,
+            failureReason: null,
+            providerResponseJson: null,
+            metadataJson: params.metadataJson,
+            createdAt: now,
+            updatedAt: now
+          },
+          storage: "prisma"
+        };
+      }
+      console.warn("[OrderNotificationService] Prisma delivery write fallback note:", err?.message || err);
+    }
+  }
+  const fallbackRes = fallbackStore.createUnique({
+    id,
+    orderId: params.orderId,
+    eventType: params.eventType,
+    channel: params.channel,
+    recipientMask: params.recipientMask,
+    providerName: params.providerName,
+    providerMessageId: null,
+    idempotencyKey: params.idempotencyKey,
+    status: "PENDING",
+    attemptCount: 0,
+    lastAttemptAt: null,
+    sentAt: null,
+    deliveredAt: null,
+    readAt: null,
+    failureReason: null,
+    providerResponseJson: null,
+    metadataJson: params.metadataJson,
+    createdAt: now,
+    updatedAt: now
+  });
+  return {
+    claimed: fallbackRes.created,
+    delivery: fallbackRes.record,
+    storage: "fallback"
+  };
+}
+async function persistDeliveryStatus(storage, deliveryId, patch, incrementAttempt = false) {
+  if (storage === "prisma") {
+    const prisma2 = getPrismaClient();
+    if (prisma2?.notificationDelivery) {
+      await prisma2.notificationDelivery.update({
+        where: { id: deliveryId },
+        data: {
+          ...patch.status !== void 0 ? { status: patch.status } : {},
+          ...patch.providerMessageId !== void 0 ? { providerMessageId: patch.providerMessageId } : {},
+          ...patch.lastAttemptAt !== void 0 ? { lastAttemptAt: patch.lastAttemptAt } : {},
+          ...patch.sentAt !== void 0 ? { sentAt: patch.sentAt } : {},
+          ...patch.failureReason !== void 0 ? { failureReason: patch.failureReason } : {},
+          ...patch.providerResponseJson !== void 0 ? { providerResponseJson: patch.providerResponseJson } : {},
+          ...incrementAttempt ? { attemptCount: { increment: 1 } } : {}
+        }
+      }).catch(() => {
+      });
+    }
+    return;
+  }
+  const current = fallbackStore.findById(deliveryId);
+  if (!current) return;
+  fallbackStore.update(deliveryId, {
+    ...patch,
+    attemptCount: incrementAttempt ? (current.attemptCount || 0) + 1 : patch.attemptCount ?? current.attemptCount
+  });
+}
+async function isNumberOptedOutViaStop(e164) {
+  const prisma2 = getPrismaClient();
+  if (!prisma2?.earlyAccessSubscriber) return false;
+  try {
+    const sub = await prisma2.earlyAccessSubscriber.findUnique({
+      where: { whatsappNumber: e164 }
+    });
+    if (sub && sub.whatsappConsent === false && typeof sub.unsubscribeReason === "string" && sub.unsubscribeReason.startsWith("WhatsApp inbound keyword:")) {
+      return true;
+    }
+  } catch {
+  }
+  return false;
+}
+async function resolveOrderTrackingDetails(order, explicit) {
+  const shipment = await shippingRepository.findByOrderId(order.id).catch(() => null);
+  const courierPartner = explicit?.courierPartner || order.courierPartner || shipment?.carrier || void 0;
+  const trackingNumber = explicit?.trackingNumber || order.awbNumber || order.courierTrackingNumber || shipment?.awbCode || shipment?.trackingNumber || void 0;
+  let trackingUrl = sanitizeTrackingUrl(explicit?.trackingUrl) || sanitizeTrackingUrl(shipment?.trackingUrl);
+  if (!trackingUrl && trackingNumber) {
+    try {
+      const partners = await logisticsPartnerRepository.getAll();
+      const needle = String(courierPartner || shipment?.carrier || "").toLowerCase();
+      const matched = partners.find(
+        (p) => p.trackingUrlTemplate && (p.carrierKey.toLowerCase() === needle || p.name.toLowerCase() === needle || needle.includes(p.carrierKey.toLowerCase()) || p.id.toLowerCase() === needle)
+      ) || partners.find((p) => p.carrierKey === "SHIPROCKET" && p.trackingUrlTemplate);
+      if (matched?.trackingUrlTemplate) {
+        trackingUrl = sanitizeTrackingUrl(
+          matched.trackingUrlTemplate.replace("{awb}", encodeURIComponent(trackingNumber))
+        );
+      }
+    } catch {
+    }
+  }
+  return { courierPartner, trackingNumber, trackingUrl };
+}
+async function shouldSendDispatchNotification() {
+  try {
+    const settings = await logisticsPartnerRepository.getSettings();
+    return settings.notifyCustomerOnDispatch !== false;
+  } catch {
+    return true;
+  }
+}
+async function executeEmailChannel(params) {
+  const email = String(params.order.customerEmail || "").trim();
+  if (!isValidEmail2(email)) {
+    return {
+      channel: "EMAIL",
+      attempted: false,
+      sent: false,
+      skippedInvalidRecipient: true,
+      error: "Order does not have a valid customer email address."
+    };
+  }
+  const idempotencyKey = params.existingDelivery?.idempotencyKey || buildOrderNotificationIdempotencyKey(params.order.id, params.eventType, "EMAIL");
+  const releaseLock = await acquireIdempotencyLock(idempotencyKey);
+  try {
+    let deliveryId;
+    let storage;
+    if (params.existingDelivery) {
+      deliveryId = params.existingDelivery.id;
+      storage = params.existingDelivery.storage;
+    } else {
+      const metadata = JSON.stringify({
+        orderNumber: params.order.orderNumber,
+        cancellationReason: params.context.cancellationReason || params.order.cancellationReason || null,
+        courierPartner: params.context.courierPartner || params.order.courierPartner || null,
+        trackingNumber: params.context.trackingNumber || params.order.awbNumber || params.order.courierTrackingNumber || null,
+        trackingUrl: params.context.trackingUrl || null
+      });
+      const claim = await claimDeliveryRecord({
+        orderId: params.order.id,
+        eventType: params.eventType,
+        channel: "EMAIL",
+        recipientMask: maskEmail2(email),
+        providerName: "RESEND",
+        idempotencyKey,
+        metadataJson: metadata
+      });
+      if (!claim.claimed) {
+        return {
+          channel: "EMAIL",
+          attempted: false,
+          sent: false,
+          skippedDuplicate: true,
+          deliveryId: claim.delivery.id,
+          idempotencyKey,
+          providerMessageId: claim.delivery.providerMessageId || void 0
+        };
+      }
+      deliveryId = claim.delivery.id;
+      storage = claim.storage;
+    }
+    const built = buildOrderTransactionalEmail(params.eventType, params.context);
+    const sendRes = await sendResendEmail({
+      to: email,
+      subject: built.subject,
+      html: built.html,
+      text: built.text,
+      idempotencyKey,
+      deliveryId: storage === "prisma" ? deliveryId : void 0,
+      tags: [
+        { name: "event", value: params.eventType },
+        { name: "order", value: String(params.order.orderNumber || params.order.id).replace(/[^a-zA-Z0-9_-]/g, "_") }
+      ],
+      retryDelayMs: params.retryDelayMs
+    });
+    if (storage === "fallback") {
+      if (sendRes.success && sendRes.providerMessageId) {
+        await persistDeliveryStatus(
+          "fallback",
+          deliveryId,
+          {
+            status: "SENT",
+            providerMessageId: sendRes.providerMessageId,
+            sentAt: /* @__PURE__ */ new Date(),
+            lastAttemptAt: /* @__PURE__ */ new Date(),
+            failureReason: null,
+            providerResponseJson: sendRes.rawResponse !== void 0 ? JSON.stringify(sendRes.rawResponse).slice(0, 2e3) : null,
+            attemptCount: Math.max(1, sendRes.attempts)
+          },
+          false
+        );
+      } else {
+        await persistDeliveryStatus(
+          "fallback",
+          deliveryId,
+          {
+            status: "FAILED",
+            lastAttemptAt: /* @__PURE__ */ new Date(),
+            failureReason: sendRes.error || "Email delivery failed",
+            providerResponseJson: sendRes.rawResponse !== void 0 ? JSON.stringify(sendRes.rawResponse).slice(0, 2e3) : null
+          },
+          true
+        );
+      }
+    }
+    return {
+      channel: "EMAIL",
+      attempted: true,
+      sent: Boolean(sendRes.success && sendRes.providerMessageId),
+      configMissing: sendRes.configMissing,
+      deliveryId,
+      idempotencyKey,
+      providerMessageId: sendRes.providerMessageId,
+      error: sendRes.error
+    };
+  } finally {
+    releaseLock();
+  }
+}
+async function executeWhatsAppChannel(params) {
+  if (params.order.whatsappOptIn !== true) {
+    return {
+      channel: "WHATSAPP",
+      attempted: false,
+      sent: false,
+      skippedNoConsent: true
+    };
+  }
+  const rawPhone = params.order.whatsappNumber || params.order.customerPhone || params.order.shippingAddress?.phone;
+  const toE164 = normalizeOrderPhoneToE164(rawPhone);
+  if (!toE164) {
+    return {
+      channel: "WHATSAPP",
+      attempted: false,
+      sent: false,
+      skippedInvalidRecipient: true,
+      error: "Customer mobile number could not be normalized to valid E.164 format."
+    };
+  }
+  if (await isNumberOptedOutViaStop(toE164)) {
+    return {
+      channel: "WHATSAPP",
+      attempted: false,
+      sent: false,
+      skippedNoConsent: true,
+      error: "Recipient previously opted out of WhatsApp updates via STOP."
+    };
+  }
+  const idempotencyKey = params.existingDelivery?.idempotencyKey || buildOrderNotificationIdempotencyKey(params.order.id, params.eventType, "WHATSAPP");
+  const releaseLock = await acquireIdempotencyLock(idempotencyKey);
+  try {
+    let deliveryId;
+    let storage;
+    if (params.existingDelivery) {
+      deliveryId = params.existingDelivery.id;
+      storage = params.existingDelivery.storage;
+    } else {
+      const metadata = JSON.stringify({
+        orderNumber: params.order.orderNumber,
+        cancellationReason: params.context.cancellationReason || params.order.cancellationReason || null,
+        courierPartner: params.context.courierPartner || params.order.courierPartner || null,
+        trackingNumber: params.context.trackingNumber || params.order.awbNumber || params.order.courierTrackingNumber || null,
+        trackingUrl: params.context.trackingUrl || null
+      });
+      const claim = await claimDeliveryRecord({
+        orderId: params.order.id,
+        eventType: params.eventType,
+        channel: "WHATSAPP",
+        recipientMask: maskPhone2(toE164),
+        providerName: "META_WHATSAPP_CLOUD",
+        idempotencyKey,
+        metadataJson: metadata
+      });
+      if (!claim.claimed) {
+        return {
+          channel: "WHATSAPP",
+          attempted: false,
+          sent: false,
+          skippedDuplicate: true,
+          deliveryId: claim.delivery.id,
+          idempotencyKey,
+          providerMessageId: claim.delivery.providerMessageId || void 0
+        };
+      }
+      deliveryId = claim.delivery.id;
+      storage = claim.storage;
+    }
+    const templateSpec = resolveOrderWhatsAppTemplate(params.eventType, params.context);
+    if (!templateSpec.configured || !templateSpec.templateName) {
+      const reason = templateSpec.reason || `WhatsApp template env var ${templateSpec.envVarName} is not configured.`;
+      await persistDeliveryStatus(
+        storage,
+        deliveryId,
+        {
+          status: "FAILED",
+          lastAttemptAt: /* @__PURE__ */ new Date(),
+          failureReason: reason
+        },
+        true
+      );
+      return {
+        channel: "WHATSAPP",
+        attempted: false,
+        sent: false,
+        configMissing: true,
+        deliveryId,
+        idempotencyKey,
+        error: reason
+      };
+    }
+    const waRes = await sendWhatsAppTemplateMessage({
+      toE164,
+      templateName: templateSpec.templateName,
+      templateLang: templateSpec.templateLang,
+      allowDefaultTemplateFallback: false,
+      bodyParameters: templateSpec.bodyParameters,
+      deliveryId: storage === "prisma" ? deliveryId : void 0,
+      retryDelayMs: params.retryDelayMs
+    });
+    if (storage === "fallback") {
+      if (waRes.success && waRes.providerMessageId) {
+        await persistDeliveryStatus(
+          "fallback",
+          deliveryId,
+          {
+            status: "SENT",
+            providerMessageId: waRes.providerMessageId,
+            sentAt: /* @__PURE__ */ new Date(),
+            lastAttemptAt: /* @__PURE__ */ new Date(),
+            failureReason: null,
+            providerResponseJson: waRes.rawResponse !== void 0 ? JSON.stringify(waRes.rawResponse).slice(0, 2e3) : null,
+            attemptCount: Math.max(1, waRes.attempts)
+          },
+          false
+        );
+      } else {
+        await persistDeliveryStatus(
+          "fallback",
+          deliveryId,
+          {
+            status: "FAILED",
+            lastAttemptAt: /* @__PURE__ */ new Date(),
+            failureReason: waRes.error || "WhatsApp Cloud API delivery failed",
+            providerResponseJson: waRes.rawResponse !== void 0 ? JSON.stringify(waRes.rawResponse).slice(0, 2e3) : null
+          },
+          true
+        );
+      }
+    }
+    return {
+      channel: "WHATSAPP",
+      attempted: true,
+      sent: Boolean(waRes.success && waRes.providerMessageId),
+      configMissing: waRes.configMissing,
+      deliveryId,
+      idempotencyKey,
+      providerMessageId: waRes.providerMessageId,
+      error: waRes.error
+    };
+  } finally {
+    releaseLock();
+  }
+}
+async function dispatchOrderNotification(eventType, context, options) {
+  const { order } = context;
+  if (eventType === "ORDER_SHIPPED" && options?.respectDispatchSetting !== false) {
+    const allowed = await shouldSendDispatchNotification();
+    if (!allowed) {
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        eventType,
+        skippedBySetting: true,
+        email: { channel: "EMAIL", attempted: false, sent: false },
+        whatsapp: { channel: "WHATSAPP", attempted: false, sent: false }
+      };
+    }
+  }
+  let enrichedContext = context;
+  if (eventType === "ORDER_SHIPPED" || eventType === "ORDER_OUT_FOR_DELIVERY" || eventType === "ORDER_DELIVERED") {
+    const tracking = await resolveOrderTrackingDetails(order, {
+      courierPartner: context.courierPartner,
+      trackingNumber: context.trackingNumber,
+      trackingUrl: context.trackingUrl
+    });
+    enrichedContext = {
+      ...context,
+      courierPartner: tracking.courierPartner,
+      trackingNumber: tracking.trackingNumber,
+      trackingUrl: tracking.trackingUrl
+    };
+  }
+  const [emailOutcome, whatsappOutcome] = await Promise.all([
+    executeEmailChannel({
+      order,
+      eventType,
+      context: enrichedContext,
+      retryDelayMs: options?.retryDelayMs
+    }).catch((err) => ({
+      channel: "EMAIL",
+      attempted: true,
+      sent: false,
+      error: err?.message || "Unexpected email dispatch error"
+    })),
+    executeWhatsAppChannel({
+      order,
+      eventType,
+      context: enrichedContext,
+      retryDelayMs: options?.retryDelayMs
+    }).catch((err) => ({
+      channel: "WHATSAPP",
+      attempted: true,
+      sent: false,
+      error: err?.message || "Unexpected WhatsApp dispatch error"
+    }))
+  ]);
+  if (!emailOutcome.sent && !emailOutcome.skippedDuplicate && emailOutcome.error) {
+    console.warn(
+      `[OrderNotifications] EMAIL ${eventType} for ${order.orderNumber} did not send: ${emailOutcome.error}`
+    );
+  }
+  if (!whatsappOutcome.sent && !whatsappOutcome.skippedDuplicate && !whatsappOutcome.skippedNoConsent && whatsappOutcome.error) {
+    console.warn(
+      `[OrderNotifications] WHATSAPP ${eventType} for ${order.orderNumber} did not send: ${whatsappOutcome.error}`
+    );
+  }
+  return {
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    eventType,
+    email: emailOutcome,
+    whatsapp: whatsappOutcome
+  };
+}
+function dispatchOrderNotificationSafe(eventType, context, options) {
+  const task = Promise.resolve().then(() => dispatchOrderNotification(eventType, context, options)).catch((err) => {
+    console.warn(
+      `[OrderNotifications] Non-blocking ${eventType} dispatch warning for order ${context.order?.orderNumber || context.order?.id}:`,
+      err?.message || err
+    );
+  });
+  pendingDispatches.add(task);
+  task.finally(() => {
+    pendingDispatches.delete(task);
+  });
+}
+
 // server/services/orderService.ts
+init_orderWhatsAppTemplates();
 var ORDER_ALLOWED_TRANSITIONS = {
   PENDING_PAYMENT: ["PAYMENT_PENDING", "PAID", "CANCELLED", "FAILED"],
   PAYMENT_PENDING: ["PAID", "CANCELLED", "FAILED"],
@@ -15858,7 +20425,57 @@ var OrderService = class {
     let subtotal = 0;
     let canProceed = true;
     const quoteProductsMeta = [];
+    const storeSettings = await cmsRepository.getStoreSettings();
+    const studioConfig = normalizeCustomPrintStudioConfig(storeSettings?.customPrintStudio);
     for (const reqItem of input.items) {
+      const customTier = isCustomPrintProductId(reqItem.productId, studioConfig) ? getCustomPrintTier(reqItem.productId, studioConfig) : null;
+      if (customTier) {
+        if (customTier.enabled === false) {
+          return { success: false, error: `Custom print option "${customTier.fitStyle}" is currently unavailable.` };
+        }
+        const cleanQty = Math.max(1, Math.min(10, Math.round(Number(reqItem.quantity) || 1)));
+        const resolvedSize = customTier.allowedSizes.includes(String(reqItem.size || "").trim()) ? String(reqItem.size).trim() : customTier.allowedSizes[2] || customTier.allowedSizes[0];
+        const resolvedColor = normalizeCustomColor(reqItem.color, studioConfig);
+        const resolvedPlacement = normalizeCustomPlacement(reqItem.customPlacement, studioConfig);
+        const resolvedPrintSize = resolveCustomPrintSize(reqItem.customPrintSize, studioConfig);
+        const printSizeSurcharge = resolvedPrintSize ? resolvedPrintSize.price : 0;
+        const resolvedPrintSizeLabel = resolvedPrintSize ? resolvedPrintSize.dimensions ? `${resolvedPrintSize.name} (${resolvedPrintSize.dimensions})` : resolvedPrintSize.name : void 0;
+        const resolvedFitStyle = String(reqItem.customFitStyle || customTier.fitStyle).trim() || customTier.fitStyle;
+        const cleanNotes = reqItem.customNotes ? String(reqItem.customNotes).trim().slice(0, 500) : void 0;
+        const designUrl = reqItem.customDesignUrl && isValidCustomDesignUrl(reqItem.customDesignUrl) ? reqItem.customDesignUrl.trim() : "";
+        const unitPrice2 = customTier.unitPrice + printSizeSurcharge;
+        const itemSubtotal2 = unitPrice2 * cleanQty;
+        subtotal += itemSubtotal2;
+        quoteProductsMeta.push({
+          productId: customTier.productId,
+          category: customTier.category,
+          world: customTier.world,
+          department: customTier.department,
+          lineTotal: itemSubtotal2
+        });
+        verifiedItems.push({
+          productId: customTier.productId,
+          productName: `${customTier.name} (${resolvedPlacement}${resolvedPrintSize ? ` \xB7 ${resolvedPrintSize.name}` : ""})`,
+          variantId: reqItem.variantId || buildCustomPrintVariantId(customTier, resolvedColor, resolvedSize),
+          sku: `${buildCustomPrintSku(customTier, resolvedColor, resolvedSize)}${resolvedPrintSize ? `-${resolvedPrintSize.name.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 4)}` : ""}`,
+          size: resolvedSize,
+          color: resolvedColor,
+          quantity: cleanQty,
+          unitPrice: unitPrice2,
+          totalPrice: itemSubtotal2,
+          image: designUrl,
+          inStock: true,
+          availableStock: 99,
+          isCustomDesign: true,
+          customDesignUrl: designUrl || void 0,
+          customDesignFilename: reqItem.customDesignFilename ? String(reqItem.customDesignFilename).trim().slice(0, 120) : void 0,
+          customPlacement: resolvedPlacement,
+          customPrintSize: resolvedPrintSizeLabel,
+          customFitStyle: resolvedFitStyle,
+          customNotes: cleanNotes
+        });
+        continue;
+      }
       const product = await productRepository.findById(reqItem.productId);
       if (!product) {
         return { success: false, error: `Product ID "${reqItem.productId}" not found in catalog.` };
@@ -16008,6 +20625,12 @@ var OrderService = class {
     }
     const orderNumber = await this.generateOrderNumber();
     const orderId = `ord-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    for (const it of quote.items) {
+      if (it.isCustomDesign && !isValidCustomDesignUrl(it.customDesignUrl)) {
+        return { success: false, error: "Custom PNG print items require an uploaded PNG artwork URL." };
+      }
+    }
+    const hasCustomItems = quote.items.some((it) => Boolean(it.isCustomDesign));
     const verifiedItems = quote.items.map((it, idx) => ({
       id: `it-${Date.now()}-${idx + 1}`,
       productId: it.productId,
@@ -16021,12 +20644,19 @@ var OrderService = class {
       totalPrice: it.totalPrice,
       image: it.image,
       discount: quote.discount > 0 ? Math.round(quote.discount / quote.subtotal * it.totalPrice) : 0,
-      tax: Math.round(it.totalPrice * 0.05)
+      tax: Math.round(it.totalPrice * 0.05),
+      isCustomDesign: it.isCustomDesign,
+      customDesignUrl: it.customDesignUrl,
+      customDesignFilename: it.customDesignFilename,
+      customPlacement: it.customPlacement,
+      customPrintSize: it.customPrintSize,
+      customFitStyle: it.customFitStyle,
+      customNotes: it.customNotes
     }));
     try {
-      return await withTransaction(async (tx) => {
-        const normalizedPaymentMethod = (input.paymentMethod || "UPI").toUpperCase();
-        const isCod = normalizedPaymentMethod === "COD";
+      const normalizedPaymentMethod = (input.paymentMethod || "UPI").toUpperCase();
+      const isCod = normalizedPaymentMethod === "COD";
+      const txResult = await withTransaction(async (tx) => {
         const heldItems = [];
         tx.onRollback?.(async () => {
           for (const rollback of heldItems) {
@@ -16052,6 +20682,7 @@ var OrderService = class {
         });
         if (isCod) {
           for (const it of verifiedItems) {
+            if (it.isCustomDesign) continue;
             await inventoryRepository.deductStock(
               it.variantId,
               it.quantity,
@@ -16062,6 +20693,7 @@ var OrderService = class {
           }
         } else {
           for (const it of verifiedItems) {
+            if (it.isCustomDesign) continue;
             await inventoryRepository.reserveStock(
               it.variantId,
               it.quantity,
@@ -16095,16 +20727,19 @@ var OrderService = class {
         };
         const paymentStatus = isCod ? "PENDING" : "PENDING_PAYMENT";
         const fulfillmentStatus = isCod ? "CONFIRMED" : "PENDING_PAYMENT";
+        const specialNotePrefix = hasCustomItems ? "[SPECIAL ORDER \xB7 CUSTOM PNG PRINT MODIFICATION] " : "";
         const timeline = [
           {
             status: isCod ? "CONFIRMED" : "PENDING_PAYMENT",
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-            description: isCod ? `Cash on Delivery order placed & verified (\u20B9${quote.total}).` : `Order created. Inventory reserved for 15 minutes awaiting payment (\u20B9${quote.total}).`,
+            description: isCod ? `${specialNotePrefix}Cash on Delivery order placed & verified (\u20B9${quote.total}).` : `${specialNotePrefix}Order created awaiting payment (\u20B9${quote.total}).`,
             actorId: input.customerId || "GUEST",
             actorName: input.customerName
           }
         ];
-        const orderAccessToken = "ord_tok_" + crypto8.randomBytes(24).toString("hex");
+        const orderAccessToken = "ord_tok_" + crypto13.randomBytes(24).toString("hex");
+        const normalizedWhatsappNumber = input.whatsappOptIn === true ? normalizeOrderPhoneToE164(input.customerPhone || addressSnapshot.phone) : null;
+        const whatsappOptIn = input.whatsappOptIn === true && Boolean(normalizedWhatsappNumber);
         const orderRecord = {
           id: orderId,
           orderNumber,
@@ -16127,6 +20762,11 @@ var OrderService = class {
           shippingAddress: addressSnapshot,
           items: verifiedItems,
           deliveryNotes: input.deliveryNotes,
+          whatsappOptIn,
+          whatsappOptInAt: whatsappOptIn ? /* @__PURE__ */ new Date() : void 0,
+          whatsappNumber: normalizedWhatsappNumber || void 0,
+          isCustomOrder: hasCustomItems,
+          orderType: hasCustomItems ? "SPECIAL_CUSTOM_MODIFICATION" : "STANDARD",
           ipAddress: ip,
           timeline,
           createdAt: /* @__PURE__ */ new Date(),
@@ -16171,6 +20811,10 @@ var OrderService = class {
         });
         return { success: true, order: saved };
       });
+      if (txResult.success && txResult.order && isCod) {
+        dispatchOrderNotificationSafe("ORDER_CONFIRMED", { order: txResult.order });
+      }
+      return txResult;
     } catch (err) {
       console.warn("[OrderService] Order atomic transaction error:", err.message);
       return { success: false, error: err.message || "Failed to place order." };
@@ -16198,6 +20842,7 @@ var OrderService = class {
     }
     if (targetStatus === "CANCELLED") {
       for (const it of order.items) {
+        if (it.isCustomDesign) continue;
         await inventoryRepository.restoreStock(
           it.variantId,
           it.quantity,
@@ -16212,6 +20857,13 @@ var OrderService = class {
     const updates = {
       fulfillmentStatus: targetStatus
     };
+    if (targetStatus === "CANCELLED") {
+      if (!order.cancelledAt) updates.cancelledAt = /* @__PURE__ */ new Date();
+      if (!order.cancellationReason) updates.cancellationReason = note || "Cancelled by administrator";
+      if (!order.refundStatus) {
+        updates.refundStatus = order.paymentStatus === "PAID" ? "REFUND_INITIATED" : order.paymentMethod?.toUpperCase() === "COD" ? "NOT_APPLICABLE_COD" : "NOT_APPLICABLE_UNPAID";
+      }
+    }
     if (courierInfo?.courierPartner) updates.courierPartner = courierInfo.courierPartner;
     if (courierInfo?.trackingNumber) {
       updates.courierTrackingNumber = courierInfo.trackingNumber;
@@ -16241,6 +20893,32 @@ var OrderService = class {
       newValue: targetStatus,
       severity: "INFO"
     });
+    if (updated) {
+      if (targetStatus === "CANCELLED") {
+        dispatchOrderNotificationSafe("ORDER_CANCELLED", {
+          order: updated,
+          cancellationReason: note || updated.cancellationReason
+        });
+      } else if (targetStatus === "SHIPPED") {
+        dispatchOrderNotificationSafe("ORDER_SHIPPED", {
+          order: updated,
+          courierPartner: courierInfo?.courierPartner || updated.courierPartner,
+          trackingNumber: courierInfo?.trackingNumber || updated.awbNumber || updated.courierTrackingNumber
+        });
+      } else if (targetStatus === "OUT_FOR_DELIVERY") {
+        dispatchOrderNotificationSafe("ORDER_OUT_FOR_DELIVERY", {
+          order: updated,
+          courierPartner: courierInfo?.courierPartner || updated.courierPartner,
+          trackingNumber: courierInfo?.trackingNumber || updated.awbNumber || updated.courierTrackingNumber
+        });
+      } else if (targetStatus === "DELIVERED") {
+        dispatchOrderNotificationSafe("ORDER_DELIVERED", {
+          order: updated,
+          courierPartner: courierInfo?.courierPartner || updated.courierPartner,
+          trackingNumber: courierInfo?.trackingNumber || updated.awbNumber || updated.courierTrackingNumber
+        });
+      }
+    }
     return { success: true, order: updated || void 0 };
   }
   /**
@@ -16250,7 +20928,7 @@ var OrderService = class {
   async cancelOrder(orderId, reason, actor) {
     const releaseLock = await this.acquireOrderLock(orderId);
     try {
-      return await withTransaction(async (_tx) => {
+      const txResult = await withTransaction(async (_tx) => {
         const order = await orderRepository.findById(orderId) || await orderRepository.findByOrderNumber(orderId);
         if (!order) {
           return { success: false, error: "Order not found." };
@@ -16278,6 +20956,7 @@ var OrderService = class {
         const wasDeducted = order.paymentStatus === "PAID" || order.paymentMethod?.toLowerCase() === "cod";
         if (wasDeducted) {
           for (const it of order.items) {
+            if (it.isCustomDesign) continue;
             await inventoryRepository.restoreStock(
               it.variantId,
               it.quantity,
@@ -16287,6 +20966,7 @@ var OrderService = class {
           }
         } else {
           for (const it of order.items) {
+            if (it.isCustomDesign) continue;
             await inventoryRepository.releaseReservation(
               it.variantId,
               it.quantity,
@@ -16299,7 +20979,7 @@ var OrderService = class {
           await couponRepository.releaseRedemption(order.discountCode, order.id);
         }
         const isPaid = order.paymentStatus === "PAID";
-        const refundStatus = isPaid ? "REFUND_INITIATED" : "NOT_APPLICABLE_COD";
+        const refundStatus = isPaid ? "REFUND_INITIATED" : order.paymentMethod?.toUpperCase() === "COD" ? "NOT_APPLICABLE_COD" : "NOT_APPLICABLE_UNPAID";
         if (isPaid) {
           try {
             const primaryAccount = financeRepository.getAccounts().find((a) => a.type === "BANK" && a.isActive) || financeRepository.getAccounts()[0];
@@ -16352,6 +21032,13 @@ var OrderService = class {
         });
         return { success: true, order: updated || void 0 };
       });
+      if (txResult.success && !txResult.alreadyCancelled && txResult.order) {
+        dispatchOrderNotificationSafe("ORDER_CANCELLED", {
+          order: txResult.order,
+          cancellationReason: reason
+        });
+      }
+      return txResult;
     } finally {
       releaseLock();
     }
@@ -16521,14 +21208,14 @@ function normalizeOrderTimeline(timeline) {
 var orderService = new OrderService();
 
 // server/services/paymentService.ts
-import crypto9 from "crypto";
+import crypto14 from "crypto";
 
 // server/repositories/paymentRepository.ts
 init_prisma();
 init_storageHelper();
-import fs12 from "fs";
-import path11 from "path";
-var STORE_PATH4 = resolveSecureStorePath("payments-store.json", "public/generated-assets/payments-store.json");
+import fs16 from "fs";
+import path14 from "path";
+var STORE_PATH5 = resolveSecureStorePath("payments-store.json", "public/generated-assets/payments-store.json");
 var PaymentRepository = class {
   constructor() {
     this.transactions = /* @__PURE__ */ new Map();
@@ -16545,8 +21232,8 @@ var PaymentRepository = class {
   ensureLoaded() {
     if (this.initialized) return;
     try {
-      if (fs12.existsSync(STORE_PATH4)) {
-        const raw = fs12.readFileSync(STORE_PATH4, "utf-8");
+      if (fs16.existsSync(STORE_PATH5)) {
+        const raw = fs16.readFileSync(STORE_PATH5, "utf-8");
         const parsed = JSON.parse(raw);
         if (parsed) {
           if (Array.isArray(parsed.transactions)) {
@@ -16575,18 +21262,18 @@ var PaymentRepository = class {
   }
   saveToDisk() {
     try {
-      const dir = path11.dirname(STORE_PATH4);
-      if (!fs12.existsSync(dir)) {
-        fs12.mkdirSync(dir, { recursive: true });
+      const dir = path14.dirname(STORE_PATH5);
+      if (!fs16.existsSync(dir)) {
+        fs16.mkdirSync(dir, { recursive: true });
       }
       const data = {
         transactions: Array.from(this.transactions.values()),
         webhooks: this.webhooks.slice(-500),
         lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
       };
-      const tempPath = `${STORE_PATH4}.${process.pid}.${Date.now()}.tmp`;
-      fs12.writeFileSync(tempPath, JSON.stringify(data, null, 2), "utf-8");
-      fs12.renameSync(tempPath, STORE_PATH4);
+      const tempPath = `${STORE_PATH5}.${process.pid}.${Date.now()}.tmp`;
+      fs16.writeFileSync(tempPath, JSON.stringify(data, null, 2), "utf-8");
+      fs16.renameSync(tempPath, STORE_PATH5);
     } catch (err) {
       console.error("[PaymentRepo] Failed to persist payments to disk:", err);
     }
@@ -16786,14 +21473,17 @@ var PaymentRepository = class {
 };
 var paymentRepository = new PaymentRepository();
 
+// server/services/paymentService.ts
+init_inventoryRepository();
+
 // server/services/paymentConfigService.ts
 init_totpService();
 init_prisma();
 init_storageHelper();
-import fs13 from "fs";
-import path12 from "path";
+import fs17 from "fs";
+import path15 from "path";
 var CONFIG_FILE = resolveSecureStorePath("payment-gateways-config.json", ".payment-gateway-config.json");
-var LEGACY_CONFIG_FILE = path12.resolve(process.cwd(), ".payment-gateway-config.json");
+var LEGACY_CONFIG_FILE = path15.resolve(process.cwd(), ".payment-gateway-config.json");
 var INITIAL_GATEWAYS = [
   {
     id: "gw-razorpay",
@@ -16872,11 +21562,11 @@ var PaymentConfigService = class {
     if (this.initialized) return;
     try {
       let pathToRead = CONFIG_FILE;
-      if (!fs13.existsSync(CONFIG_FILE) && fs13.existsSync(LEGACY_CONFIG_FILE)) {
+      if (!fs17.existsSync(CONFIG_FILE) && fs17.existsSync(LEGACY_CONFIG_FILE)) {
         pathToRead = LEGACY_CONFIG_FILE;
       }
-      if (fs13.existsSync(pathToRead)) {
-        const raw = fs13.readFileSync(pathToRead, "utf-8");
+      if (fs17.existsSync(pathToRead)) {
+        const raw = fs17.readFileSync(pathToRead, "utf-8");
         const parsed = JSON.parse(raw);
         if (parsed) {
           this.config = {
@@ -16952,15 +21642,15 @@ var PaymentConfigService = class {
   }
   saveToStorage(syncDb = true) {
     try {
-      const dir = path12.dirname(CONFIG_FILE);
-      if (!fs13.existsSync(dir)) {
-        fs13.mkdirSync(dir, { recursive: true });
+      const dir = path15.dirname(CONFIG_FILE);
+      if (!fs17.existsSync(dir)) {
+        fs17.mkdirSync(dir, { recursive: true });
       }
       this.config.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       const serialized = JSON.stringify(this.config, null, 2);
       const tmp = `${CONFIG_FILE}.${process.pid}.${Date.now()}.tmp`;
-      fs13.writeFileSync(tmp, serialized, "utf-8");
-      fs13.renameSync(tmp, CONFIG_FILE);
+      fs17.writeFileSync(tmp, serialized, "utf-8");
+      fs17.renameSync(tmp, CONFIG_FILE);
       if (syncDb) {
         const prisma2 = getPrismaClient();
         if (prisma2?.websiteSetting) {
@@ -17721,7 +22411,7 @@ var PaymentService = class {
         error: `Network error contacting Razorpay Orders API: ${err?.name === "AbortError" ? "Request timed out" : err.message}`
       };
     }
-    const txId = `tx-${Date.now()}-${crypto9.randomBytes(4).toString("hex")}`;
+    const txId = `tx-${Date.now()}-${crypto14.randomBytes(4).toString("hex")}`;
     const txRecord = {
       id: txId,
       orderId: order.id,
@@ -17827,7 +22517,7 @@ var PaymentService = class {
     if (!creds.keySecret) {
       return { success: false, error: "Razorpay Key Secret is not configured on the server for signature verification." };
     }
-    const expectedSignature = crypto9.createHmac("sha256", creds.keySecret).update(`${gatewayOrderId}|${gatewayPaymentId}`).digest("hex");
+    const expectedSignature = crypto14.createHmac("sha256", creds.keySecret).update(`${gatewayOrderId}|${gatewayPaymentId}`).digest("hex");
     const isSignatureValid = safeTimingEqual(expectedSignature, gatewaySignature);
     if (!isSignatureValid) {
       if (tx) {
@@ -17885,7 +22575,7 @@ var PaymentService = class {
         });
       } else {
         await paymentRepository.createTransaction({
-          id: `tx-${Date.now()}-${crypto9.randomBytes(4).toString("hex")}`,
+          id: `tx-${Date.now()}-${crypto14.randomBytes(4).toString("hex")}`,
           orderId: order.id,
           orderNumber: order.orderNumber,
           gateway: "RAZORPAY",
@@ -17922,6 +22612,7 @@ var PaymentService = class {
         timeline: order.timeline
       });
       for (const it of order.items) {
+        if (it.isCustomDesign) continue;
         try {
           await inventoryRepository.commitReservation(it.variantId, it.quantity, order.id);
         } catch (err) {
@@ -17941,6 +22632,7 @@ var PaymentService = class {
       ipAddress: ip,
       severity: "INFO"
     });
+    dispatchOrderNotificationSafe("ORDER_CONFIRMED", { order });
     return {
       success: true,
       message: "Payment verified successfully and order transitioned to PAID."
@@ -18120,7 +22812,7 @@ var PaymentService = class {
         error: "Webhook rejected: Missing x-razorpay-signature header or raw request body."
       };
     }
-    const expectedSignature = crypto9.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
+    const expectedSignature = crypto14.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
     if (!safeTimingEqual(expectedSignature, signature.trim())) {
       await auditRepository.record({
         userId: "SECURITY",
@@ -18135,7 +22827,7 @@ var PaymentService = class {
     }
     const eventType = String(payload?.event || payload?.type || "unknown");
     const eventId = String(
-      payload?.event_id || payload?.id || payload?.eventId || crypto9.createHash("sha256").update(rawBody).digest("hex")
+      payload?.event_id || payload?.id || payload?.eventId || crypto14.createHash("sha256").update(rawBody).digest("hex")
     );
     const existingWebhook = await paymentRepository.findWebhookByEventId(eventId);
     if (existingWebhook) {
@@ -18153,6 +22845,7 @@ var PaymentService = class {
       const tx = await paymentRepository.findByGatewayPaymentId(refundEntity?.payment_id || paymentEntity?.id);
       if (tx) order = await orderRepository.findById(tx.orderId);
     }
+    let confirmedPaidOrder = null;
     if (eventType === "payment.captured" || eventType === "order.paid") {
       if (order && order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED") {
         await withTransaction(async () => {
@@ -18183,6 +22876,7 @@ var PaymentService = class {
             });
           }
           for (const it of order.items) {
+            if (it.isCustomDesign) continue;
             try {
               await inventoryRepository.commitReservation(it.variantId, it.quantity, order.id);
             } catch (err) {
@@ -18194,6 +22888,7 @@ var PaymentService = class {
           }
           this.recordOrderPaymentFinance(order);
         });
+        confirmedPaidOrder = order;
       }
     } else if (eventType === "payment.failed") {
       if (order && order.paymentStatus !== "PAID" && order.paymentStatus !== "REFUNDED") {
@@ -18218,6 +22913,7 @@ var PaymentService = class {
           });
         }
         for (const it of order.items) {
+          if (it.isCustomDesign) continue;
           try {
             await inventoryRepository.releaseReservation(it.variantId, it.quantity, order.id, "Payment failed via webhook");
           } catch {
@@ -18262,6 +22958,9 @@ var PaymentService = class {
       receivedAt: /* @__PURE__ */ new Date()
     };
     await paymentRepository.logWebhook(webhookRecord);
+    if (confirmedPaidOrder) {
+      dispatchOrderNotificationSafe("ORDER_CONFIRMED", { order: confirmedPaidOrder });
+    }
     return { success: true, message: `Webhook event "${eventType}" processed successfully.` };
   }
   recordOrderPaymentFinance(order) {
@@ -18293,623 +22992,8 @@ var PaymentService = class {
 var paymentService = new PaymentService();
 
 // server/services/shippingService.ts
-import crypto10 from "crypto";
-
-// server/repositories/shippingRepository.ts
-init_prisma();
-var ShippingRepository = class {
-  constructor() {
-    this.shipments = /* @__PURE__ */ new Map();
-    this.trackingEvents = /* @__PURE__ */ new Map();
-  }
-  mapPrismaShipment(row) {
-    return {
-      id: row.id,
-      orderId: row.orderId,
-      orderNumber: row.shipmentNumber,
-      carrier: (row.courierPartner || "SHIPROCKET").toUpperCase(),
-      carrierShipmentId: row.carrierShipmentId || void 0,
-      trackingNumber: row.trackingNumber || row.shipmentNumber,
-      awbCode: row.trackingNumber || "",
-      trackingUrl: row.trackingUrl || void 0,
-      shippingLabelUrl: row.labelUrl || void 0,
-      status: row.status || "MANIFESTED",
-      actualDeliveryDate: row.deliveredAt ? new Date(row.deliveredAt) : void 0,
-      createdAt: new Date(row.createdAt || Date.now()),
-      updatedAt: new Date(row.updatedAt || Date.now())
-    };
-  }
-  async createShipment(shipment) {
-    this.shipments.set(shipment.id, shipment);
-    const prisma2 = getPrismaClient();
-    if (prisma2?.shipment) {
-      try {
-        const orderExists = await prisma2.order.findUnique({ where: { id: shipment.orderId }, select: { id: true } });
-        if (orderExists) {
-          await prisma2.shipment.upsert({
-            where: { id: shipment.id },
-            create: {
-              id: shipment.id,
-              orderId: shipment.orderId,
-              shipmentNumber: shipment.orderNumber || `SHP-${Date.now()}`,
-              courierPartner: shipment.carrier,
-              carrierShipmentId: shipment.carrierShipmentId || null,
-              trackingNumber: shipment.awbCode || shipment.trackingNumber,
-              trackingUrl: shipment.trackingUrl || null,
-              labelUrl: shipment.shippingLabelUrl || null,
-              status: shipment.status,
-              shippedAt: /* @__PURE__ */ new Date()
-            },
-            update: {
-              courierPartner: shipment.carrier,
-              carrierShipmentId: shipment.carrierShipmentId || null,
-              trackingNumber: shipment.awbCode || shipment.trackingNumber,
-              trackingUrl: shipment.trackingUrl || null,
-              labelUrl: shipment.shippingLabelUrl || null,
-              status: shipment.status
-            }
-          });
-        }
-      } catch (err) {
-        console.warn("[ShippingRepo] Prisma createShipment warning:", err);
-      }
-    }
-    return shipment;
-  }
-  async findByOrderId(orderId) {
-    const prisma2 = getPrismaClient();
-    if (prisma2?.shipment) {
-      try {
-        const row = await prisma2.shipment.findFirst({
-          where: { orderId },
-          orderBy: { createdAt: "desc" }
-        });
-        if (row) {
-          const rec = this.mapPrismaShipment(row);
-          this.shipments.set(rec.id, rec);
-          return rec;
-        }
-      } catch {
-      }
-    }
-    for (const sh of this.shipments.values()) {
-      if (sh.orderId === orderId) return sh;
-    }
-    return null;
-  }
-  async findByTrackingNumber(trackingNumber) {
-    const clean = trackingNumber.trim();
-    const prisma2 = getPrismaClient();
-    if (prisma2?.shipment) {
-      try {
-        const row = await prisma2.shipment.findFirst({
-          where: {
-            OR: [
-              { trackingNumber: clean },
-              { shipmentNumber: clean }
-            ]
-          }
-        });
-        if (row) {
-          const rec = this.mapPrismaShipment(row);
-          this.shipments.set(rec.id, rec);
-          return rec;
-        }
-      } catch {
-      }
-    }
-    for (const sh of this.shipments.values()) {
-      if (sh.trackingNumber.toUpperCase() === clean.toUpperCase() || sh.awbCode.toUpperCase() === clean.toUpperCase()) {
-        return sh;
-      }
-    }
-    return null;
-  }
-  async findByAwbCode(awbCode) {
-    return this.findByTrackingNumber(awbCode);
-  }
-  async updateShipment(id, updates) {
-    const existing = this.shipments.get(id);
-    const prisma2 = getPrismaClient();
-    let base = existing;
-    if (!base && prisma2?.shipment) {
-      const row = await prisma2.shipment.findUnique({ where: { id } }).catch(() => null);
-      if (row) base = this.mapPrismaShipment(row);
-    }
-    if (!base) return null;
-    const updated = { ...base, ...updates, updatedAt: /* @__PURE__ */ new Date() };
-    this.shipments.set(id, updated);
-    if (prisma2?.shipment) {
-      try {
-        await prisma2.shipment.update({
-          where: { id },
-          data: {
-            courierPartner: updated.carrier,
-            carrierShipmentId: updated.carrierShipmentId || null,
-            trackingNumber: updated.awbCode || updated.trackingNumber,
-            trackingUrl: updated.trackingUrl || null,
-            labelUrl: updated.shippingLabelUrl || null,
-            status: updated.status,
-            deliveredAt: updated.actualDeliveryDate || null
-          }
-        });
-      } catch (err) {
-        console.warn("[ShippingRepo] Prisma updateShipment warning:", err);
-      }
-    }
-    return updated;
-  }
-  async addTrackingEvent(event) {
-    const list = this.trackingEvents.get(event.shipmentId) || [];
-    list.push(event);
-    this.trackingEvents.set(event.shipmentId, list);
-    const prisma2 = getPrismaClient();
-    if (prisma2?.shipmentTrackingEvent) {
-      try {
-        const shExists = await prisma2.shipment.findUnique({ where: { id: event.shipmentId }, select: { id: true } });
-        if (shExists) {
-          await prisma2.shipmentTrackingEvent.create({
-            data: {
-              id: event.id,
-              shipmentId: event.shipmentId,
-              status: event.status,
-              location: event.location || null,
-              activityDescription: event.description,
-              eventTimestamp: event.timestamp
-            }
-          });
-        }
-      } catch {
-      }
-    }
-  }
-  async getTrackingEvents(shipmentId) {
-    const prisma2 = getPrismaClient();
-    if (prisma2?.shipmentTrackingEvent) {
-      try {
-        const rows = await prisma2.shipmentTrackingEvent.findMany({
-          where: { shipmentId },
-          orderBy: { eventTimestamp: "asc" }
-        });
-        if (rows.length > 0) {
-          return rows.map((r) => ({
-            id: r.id,
-            shipmentId: r.shipmentId,
-            status: r.status,
-            location: r.location || "",
-            description: r.activityDescription,
-            timestamp: new Date(r.eventTimestamp)
-          }));
-        }
-      } catch {
-      }
-    }
-    return this.trackingEvents.get(shipmentId) || [];
-  }
-};
-var shippingRepository = new ShippingRepository();
-
-// server/repositories/logisticsPartnerRepository.ts
-import fs14 from "fs";
-init_prisma();
-init_storageHelper();
-var STORAGE_FILE = resolveSecureStorePath("logistics-partners.json", ".logistics-partners.json");
-var INITIAL_PARTNERS2 = [
-  {
-    id: "shiprocket",
-    carrierKey: "SHIPROCKET",
-    name: "Shiprocket Multi-Courier Hub",
-    logo: "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=100&q=80",
-    isEnabled: false,
-    isDefault: false,
-    environment: "SANDBOX",
-    apiEndpoint: "https://apiv2.shiprocket.in/v1/external",
-    apiKey: "",
-    apiSecret: "",
-    pickupWarehousePin: "",
-    trackingUrlTemplate: "https://shiprocket.co/tracking/{awb}",
-    priorityOrder: 1,
-    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
-    healthStatus: "AWAITING_CREDENTIALS",
-    testLatencyMs: 0,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  },
-  {
-    id: "delhivery",
-    carrierKey: "DELHIVERY",
-    name: "Delhivery Express Surface & Air",
-    logo: "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=100&q=80",
-    isEnabled: false,
-    isDefault: false,
-    environment: "SANDBOX",
-    apiEndpoint: "https://staging-express.delhivery.com/api",
-    apiToken: "",
-    pickupWarehousePin: "",
-    trackingUrlTemplate: "https://www.delhivery.com/track/package/{awb}",
-    priorityOrder: 2,
-    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
-    healthStatus: "AWAITING_CREDENTIALS",
-    testLatencyMs: 0,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  },
-  {
-    id: "bluedart",
-    carrierKey: "BLUEDART",
-    name: "Blue Dart Apex & Air Express",
-    logo: "https://images.unsplash.com/photo-1578575437130-527eed3abbec?w=100&q=80",
-    isEnabled: false,
-    isDefault: false,
-    environment: "SANDBOX",
-    apiEndpoint: "https://apigateway-sandbox.bluedart.com",
-    apiKey: "",
-    apiSecret: "",
-    pickupWarehousePin: "",
-    trackingUrlTemplate: "https://www.bluedart.com/tracking?trackNumber={awb}",
-    priorityOrder: 3,
-    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
-    healthStatus: "AWAITING_CREDENTIALS",
-    testLatencyMs: 0,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  },
-  {
-    id: "dtdc",
-    carrierKey: "DTDC",
-    name: "DTDC Courier & Cargo Express",
-    logo: "https://images.unsplash.com/photo-1616401784845-180882ba9ba8?w=100&q=80",
-    isEnabled: false,
-    isDefault: false,
-    environment: "SANDBOX",
-    apiEndpoint: "https://smarttrack.dtdc.com/ctsv2",
-    apiKey: "",
-    apiSecret: "",
-    pickupWarehousePin: "",
-    trackingUrlTemplate: "https://www.dtdc.in/tracking/shipment-tracking.asp?strCnno={awb}",
-    priorityOrder: 4,
-    capabilities: ["FORWARD", "COD", "TRACKING", "LABEL", "PICKUP"],
-    healthStatus: "AWAITING_CREDENTIALS",
-    testLatencyMs: 0,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  },
-  {
-    id: "xpressbees",
-    carrierKey: "XPRESSBEES",
-    name: "Xpressbees Logistics",
-    logo: "https://images.unsplash.com/photo-1566576912321-d58ddd7a6088?w=100&q=80",
-    isEnabled: false,
-    isDefault: false,
-    environment: "SANDBOX",
-    apiEndpoint: "https://shipment.xpressbees.com/api",
-    apiKey: "",
-    pickupWarehousePin: "",
-    trackingUrlTemplate: "https://www.xpressbees.com/track?awb={awb}",
-    priorityOrder: 5,
-    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
-    healthStatus: "AWAITING_CREDENTIALS",
-    testLatencyMs: 0,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  },
-  {
-    id: "ecom_express",
-    carrierKey: "ECOM_EXPRESS",
-    name: "Ecom Express EWS & EXS",
-    logo: "https://images.unsplash.com/photo-1519074069444-1ba4ea16e6f6?w=100&q=80",
-    isEnabled: false,
-    isDefault: false,
-    environment: "SANDBOX",
-    apiEndpoint: "https://api.ecomexpress.in",
-    apiKey: "",
-    pickupWarehousePin: "",
-    trackingUrlTemplate: "https://ecomexpress.in/tracking/?awb={awb}",
-    priorityOrder: 6,
-    capabilities: ["FORWARD", "REVERSE", "COD", "TRACKING", "LABEL", "PICKUP"],
-    healthStatus: "AWAITING_CREDENTIALS",
-    testLatencyMs: 0,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  },
-  {
-    id: "india_post",
-    carrierKey: "INDIA_POST",
-    name: "India Post Speed Post & Parcel",
-    logo: "https://images.unsplash.com/photo-1526367790999-0150786686a2?w=100&q=80",
-    isEnabled: false,
-    isDefault: false,
-    environment: "PRODUCTION",
-    apiEndpoint: "https://api.indiapost.gov.in/v1",
-    merchantId: "",
-    pickupWarehousePin: "",
-    trackingUrlTemplate: "https://www.indiapost.gov.in/_layouts/15/dpt.cpt.tracking/trackconsignment.aspx?consignNumber={awb}",
-    priorityOrder: 7,
-    capabilities: ["FORWARD", "COD", "TRACKING", "LABEL"],
-    healthStatus: "AWAITING_CREDENTIALS",
-    testLatencyMs: 0,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  },
-  {
-    id: "custom_carrier",
-    carrierKey: "CUSTOM",
-    name: "Custom REST Logistics Gateway",
-    logo: "https://images.unsplash.com/photo-1557804506-669a67965ba0?w=100&q=80",
-    isEnabled: false,
-    isDefault: false,
-    environment: "SANDBOX",
-    apiEndpoint: "",
-    apiKey: "",
-    pickupWarehousePin: "",
-    trackingUrlTemplate: "",
-    priorityOrder: 8,
-    capabilities: ["FORWARD", "REVERSE", "TRACKING", "LABEL", "PICKUP"],
-    healthStatus: "AWAITING_CREDENTIALS",
-    testLatencyMs: 0,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-  }
-];
-var INITIAL_SETTINGS = {
-  allocationStrategy: "CHEAPEST",
-  pickupWarehouseName: "Primary Fulfillment Warehouse",
-  pickupWarehouseAddress: "",
-  pickupWarehouseCity: "",
-  pickupWarehouseState: "",
-  pickupWarehousePin: "",
-  pickupWarehousePhone: "",
-  defaultOriginPin: "",
-  autoManifestOnPaid: false,
-  notifyCustomerOnDispatch: true,
-  preferredCarrierPriority: ["SHIPROCKET", "DELHIVERY", "BLUEDART", "DTDC", "XPRESSBEES", "ECOM_EXPRESS", "INDIA_POST"],
-  weightBufferGrams: 50
-};
-function isConfigured(p) {
-  const k = p.apiKey?.trim();
-  const s = p.apiSecret?.trim();
-  const t = p.apiToken?.trim();
-  if (!k && !s && !t) return false;
-  if (k && k.includes("\u2022\u2022\u2022\u2022") || s && s.includes("\u2022\u2022\u2022\u2022") || t && t.includes("\u2022\u2022\u2022\u2022")) return false;
-  if (k?.startsWith("sandbox_sr_") || k?.startsWith("BD_CUST_") || k?.startsWith("DTDC_API_") || k?.startsWith("XB_CLIENT_") || k?.startsWith("ECOM_USER_")) return false;
-  return true;
-}
-var LogisticsPartnerRepository = class {
-  constructor() {
-    this.partners = /* @__PURE__ */ new Map();
-    this.settings = { ...INITIAL_SETTINGS };
-    this.loadFromStorage();
-  }
-  encryptPartnerForDisk(p) {
-    return {
-      ...p,
-      apiKey: p.apiKey ? encryptFieldValue(p.apiKey) : "",
-      apiSecret: p.apiSecret ? encryptFieldValue(p.apiSecret) : "",
-      apiToken: p.apiToken ? encryptFieldValue(p.apiToken) : "",
-      webhookSecret: p.webhookSecret ? encryptFieldValue(p.webhookSecret) : ""
-    };
-  }
-  decryptPartnerFromDisk(p) {
-    return {
-      ...p,
-      apiKey: decryptFieldValue(p.apiKey),
-      apiSecret: decryptFieldValue(p.apiSecret),
-      apiToken: decryptFieldValue(p.apiToken),
-      webhookSecret: decryptFieldValue(p.webhookSecret)
-    };
-  }
-  loadFromStorage() {
-    try {
-      if (fs14.existsSync(STORAGE_FILE)) {
-        const data = JSON.parse(fs14.readFileSync(STORAGE_FILE, "utf-8"));
-        if (Array.isArray(data.partners) && data.partners.length > 0) {
-          data.partners.forEach((rawPartner) => {
-            const p = this.decryptPartnerFromDisk(rawPartner);
-            if (!isConfigured(p)) {
-              p.healthStatus = "AWAITING_CREDENTIALS";
-              p.testLatencyMs = 0;
-            }
-            this.partners.set(p.id, p);
-          });
-        } else {
-          INITIAL_PARTNERS2.forEach((p) => this.partners.set(p.id, { ...p }));
-        }
-        if (data.settings) {
-          this.settings = { ...INITIAL_SETTINGS, ...data.settings };
-        }
-        return;
-      }
-    } catch (e) {
-      console.warn("[LogisticsRepo] Storage load note:", e);
-    }
-    INITIAL_PARTNERS2.forEach((p) => this.partners.set(p.id, { ...p }));
-    this.persistToStorage(false);
-  }
-  persistToStorage(syncDb = true) {
-    try {
-      const encryptedPartners = Array.from(this.partners.values()).map((p) => this.encryptPartnerForDisk(p));
-      const data = {
-        partners: encryptedPartners,
-        settings: this.settings,
-        savedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      const tmp = `${STORAGE_FILE}.${process.pid}.${Date.now()}.tmp`;
-      fs14.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf-8");
-      fs14.renameSync(tmp, STORAGE_FILE);
-      if (syncDb) {
-        const prisma2 = getPrismaClient();
-        if (prisma2?.websiteSetting) {
-          prisma2.websiteSetting.upsert({
-            where: { key: "logistics.partners.config" },
-            create: {
-              key: "logistics.partners.config",
-              value: JSON.stringify(data),
-              group: "SHIPPING",
-              isPublic: false,
-              description: "Encrypted carrier partner configs and global logistics warehouse settings"
-            },
-            update: {
-              value: JSON.stringify(data)
-            }
-          }).catch(() => {
-          });
-        }
-      }
-    } catch (err) {
-      console.error("[LogisticsRepo] Failed to persist configuration:", err);
-    }
-  }
-  async getAll() {
-    return Array.from(this.partners.values()).sort((a, b) => a.priorityOrder - b.priorityOrder);
-  }
-  async getById(id) {
-    return this.partners.get(id) || null;
-  }
-  async getByCarrierKey(carrierKey) {
-    for (const p of this.partners.values()) {
-      if (p.carrierKey === carrierKey) return p;
-    }
-    return null;
-  }
-  async getDefault() {
-    for (const p of this.partners.values()) {
-      if (p.isDefault && p.isEnabled) return p;
-    }
-    const enabled = Array.from(this.partners.values()).filter((p) => p.isEnabled);
-    return enabled[0] || null;
-  }
-  async create(payload) {
-    if (!payload.name?.trim()) {
-      throw new Error("Courier name is required.");
-    }
-    const carrierKey = (payload.carrierKey || "CUSTOM_REST").toUpperCase();
-    const id = payload.id || `courier-${carrierKey.toLowerCase()}-${Date.now()}`;
-    if (this.partners.has(id)) {
-      throw new Error(`Carrier with ID "${id}" already exists.`);
-    }
-    const newPartner = {
-      id,
-      carrierKey,
-      name: payload.name.trim(),
-      logo: payload.logo || "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=100&q=80",
-      isEnabled: payload.isEnabled ?? false,
-      isDefault: false,
-      environment: payload.environment || "SANDBOX",
-      apiEndpoint: payload.apiEndpoint || "",
-      apiKey: payload.apiKey || "",
-      apiSecret: payload.apiSecret || "",
-      apiToken: payload.apiToken || "",
-      webhookSecret: payload.webhookSecret || "",
-      pickupWarehousePin: payload.pickupWarehousePin || this.settings.defaultOriginPin || "",
-      trackingUrlTemplate: payload.trackingUrlTemplate || "",
-      priorityOrder: payload.priorityOrder || this.partners.size + 1,
-      capabilities: payload.capabilities || ["FORWARD", "TRACKING", "LABEL"],
-      healthStatus: "AWAITING_CREDENTIALS",
-      testLatencyMs: 0,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    this.partners.set(id, newPartner);
-    this.persistToStorage();
-    return newPartner;
-  }
-  async delete(id) {
-    const partner = this.partners.get(id);
-    if (!partner) {
-      throw new Error("Logistics partner not found.");
-    }
-    if (partner.isDefault) {
-      throw new Error("Cannot delete the default courier partner. Set another courier as default first.");
-    }
-    try {
-      const allOrders = await orderRepository.getAll();
-      const activeShipments = allOrders.filter(
-        (o) => (o.courierPartner?.toLowerCase() === partner.carrierKey.toLowerCase() || o.courierPartner?.toLowerCase() === partner.id.toLowerCase() || o.courierPartner?.toLowerCase() === partner.name.toLowerCase()) && ["CONFIRMED", "PROCESSING", "PACKED", "SHIPPED", "OUT_FOR_DELIVERY"].includes(o.fulfillmentStatus)
-      );
-      if (activeShipments.length > 0) {
-        throw new Error(`Cannot delete ${partner.name}: ${activeShipments.length} active shipment(s) currently assigned. Please deactivate the courier instead or complete/reassign those shipments.`);
-      }
-    } catch (err) {
-      if (err.message?.includes("Cannot delete")) throw err;
-      console.warn("[LogisticsRepo] Active shipment check warning:", err);
-    }
-    this.partners.delete(id);
-    this.persistToStorage();
-    return true;
-  }
-  async update(id, updates) {
-    const existing = this.partners.get(id);
-    if (!existing) return null;
-    const cleanField = (newVal, oldVal) => {
-      if (newVal === void 0) return oldVal;
-      const trimmed = newVal.trim();
-      if (!trimmed || trimmed.includes("\u2022\u2022\u2022\u2022")) return oldVal;
-      return trimmed;
-    };
-    const updated = {
-      ...existing,
-      ...updates,
-      id: existing.id,
-      carrierKey: updates.carrierKey || existing.carrierKey,
-      apiKey: cleanField(updates.apiKey, existing.apiKey),
-      apiSecret: cleanField(updates.apiSecret, existing.apiSecret),
-      apiToken: cleanField(updates.apiToken, existing.apiToken),
-      webhookSecret: cleanField(updates.webhookSecret, existing.webhookSecret),
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    if (!isConfigured(updated)) {
-      if (updated.healthStatus === "HEALTHY") {
-        updated.healthStatus = "AWAITING_CREDENTIALS";
-      }
-    }
-    this.partners.set(id, updated);
-    this.persistToStorage();
-    return updated;
-  }
-  async toggleActive(id, isEnabled) {
-    const existing = this.partners.get(id);
-    if (!existing) return null;
-    existing.isEnabled = typeof isEnabled === "boolean" ? isEnabled : !existing.isEnabled;
-    existing.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    this.persistToStorage();
-    return existing;
-  }
-  async setDefault(id) {
-    const target = this.partners.get(id);
-    if (!target) return null;
-    for (const p of this.partners.values()) {
-      p.isDefault = p.id === id;
-    }
-    target.isEnabled = true;
-    target.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    this.persistToStorage();
-    return target;
-  }
-  async getSettings() {
-    return { ...this.settings };
-  }
-  async updateSettings(updates) {
-    this.settings = { ...this.settings, ...updates };
-    if (updates.pickupWarehousePin || updates.defaultOriginPin) {
-      const pin = updates.pickupWarehousePin || updates.defaultOriginPin;
-      for (const p of this.partners.values()) {
-        p.pickupWarehousePin = pin || "";
-      }
-    }
-    this.persistToStorage();
-    return { ...this.settings };
-  }
-  maskConfig(config) {
-    return {
-      ...config,
-      apiKey: config.apiKey ? config.apiKey.length > 8 ? `${config.apiKey.slice(0, 4)}\u2022\u2022\u2022\u2022${config.apiKey.slice(-4)}` : "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : void 0,
-      apiSecret: config.apiSecret ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : void 0,
-      apiToken: config.apiToken ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : void 0,
-      webhookSecret: config.webhookSecret ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : void 0
-    };
-  }
-};
-var logisticsPartnerRepository = new LogisticsPartnerRepository();
+import crypto15 from "crypto";
+init_inventoryRepository();
 
 // server/services/logistics/logisticsManager.ts
 init_cmsRepository();
@@ -21200,6 +25284,7 @@ var logisticsManager = new LogisticsManager();
 
 // server/services/shippingService.ts
 init_storageHelper();
+init_orderWhatsAppTemplates();
 var ShippingService = class {
   /**
    * Manifests a real carrier shipment via LogisticsManager (Shiprocket / configured carrier API).
@@ -21252,6 +25337,10 @@ var ShippingService = class {
     }
     let shipment = await shippingRepository.findByAwbCode(carrierRes.awbNumber);
     if (!shipment) {
+      const carrierPartnerConfig = await logisticsPartnerRepository.getByCarrierKey(carrierRes.carrierKey);
+      const resolvedTrackingUrl = carrierPartnerConfig?.trackingUrlTemplate ? sanitizeTrackingUrl(
+        carrierPartnerConfig.trackingUrlTemplate.replace("{awb}", encodeURIComponent(carrierRes.awbNumber))
+      ) : void 0;
       shipment = await shippingRepository.createShipment({
         id: `shp-${Date.now()}`,
         orderId: order.id,
@@ -21260,6 +25349,7 @@ var ShippingService = class {
         carrierShipmentId: carrierRes.shipmentId,
         trackingNumber: carrierRes.awbNumber,
         awbCode: carrierRes.awbNumber,
+        trackingUrl: resolvedTrackingUrl,
         shippingLabelUrl: carrierRes.labelUrl || `/api/v1/admin/logistics/shipments/${carrierRes.awbNumber}/label`,
         status: "MANIFESTED",
         estimatedDeliveryDate: carrierRes.estimatedDeliveryDate ? new Date(carrierRes.estimatedDeliveryDate) : void 0,
@@ -21345,7 +25435,7 @@ var ShippingService = class {
     const awb = String(payload.awb || payload.awb_code || payload.tracking_number || "").trim();
     const rawStatus = String(payload.current_status || payload.status || "").trim().toUpperCase();
     const eventTimestamp = payload.current_timestamp || payload.timestamp || (/* @__PURE__ */ new Date()).toISOString();
-    const eventHash = crypto10.createHash("sha256").update(`${awb}|${rawStatus}|${eventTimestamp}`).digest("hex").slice(0, 32);
+    const eventHash = crypto15.createHash("sha256").update(`${awb}|${rawStatus}|${eventTimestamp}`).digest("hex").slice(0, 32);
     const eventId = String(payload.event_id || payload.id || `sr_${eventHash}`);
     const duplicateHit = await paymentRepository.findWebhookByEventId(eventId);
     if (duplicateHit) {
@@ -21377,6 +25467,8 @@ var ShippingService = class {
       });
       return { success: true, message: "Event acknowledged; matching order not found in local system." };
     }
+    const previousFulfillmentStatus = order.fulfillmentStatus;
+    const webhookTrackingUrl = sanitizeTrackingUrl(payload.tracking_url || payload.trackingUrl || payload.etd_url) || shipment?.trackingUrl || void 0;
     let mappedShipmentStatus = "IN_TRANSIT";
     let mappedFulfillmentStatus = order.fulfillmentStatus;
     let shouldRestockInventory = false;
@@ -21407,6 +25499,7 @@ var ShippingService = class {
     if (shipment) {
       await shippingRepository.updateShipment(shipment.id, {
         status: mappedShipmentStatus,
+        trackingUrl: webhookTrackingUrl || shipment.trackingUrl,
         actualDeliveryDate: mappedShipmentStatus === "DELIVERED" ? /* @__PURE__ */ new Date() : shipment.actualDeliveryDate
       });
       await shippingRepository.addTrackingEvent({
@@ -21419,12 +25512,22 @@ var ShippingService = class {
       });
     }
     order.fulfillmentStatus = mappedFulfillmentStatus;
+    if (awb && !order.awbNumber) {
+      order.awbNumber = awb;
+      order.courierTrackingNumber = order.courierTrackingNumber || awb;
+    }
+    if (payload.courier_name && !order.courierPartner) {
+      order.courierPartner = String(payload.courier_name);
+    }
     if (mappedShipmentStatus === "DELIVERED" && order.paymentMethod?.toUpperCase() === "COD") {
       order.paymentStatus = "PAID";
     }
-    if (mappedFulfillmentStatus === "CANCELLED" && !order.cancelledAt) {
-      order.cancelledAt = /* @__PURE__ */ new Date();
+    if (mappedFulfillmentStatus === "CANCELLED") {
+      if (!order.cancelledAt) order.cancelledAt = /* @__PURE__ */ new Date();
       order.cancellationReason = order.cancellationReason || `Cancelled via Shiprocket webhook (${rawStatus})`;
+      if (!order.refundStatus) {
+        order.refundStatus = order.paymentStatus === "PAID" ? "REFUND_INITIATED" : order.paymentMethod?.toUpperCase() === "COD" ? "NOT_APPLICABLE_COD" : "NOT_APPLICABLE_UNPAID";
+      }
     }
     order.timeline.push({
       status: mappedFulfillmentStatus,
@@ -21433,9 +25536,10 @@ var ShippingService = class {
       actorId: "SHIPROCKET_WEBHOOK",
       actorName: payload.courier_name || "Shiprocket 3PL"
     });
-    await orderRepository.update(order.id, order);
+    const updatedOrder = await orderRepository.update(order.id, order) || order;
     if (shouldRestockInventory) {
       for (const it of order.items) {
+        if (it.isCustomDesign) continue;
         try {
           await inventoryRepository.restoreStock(
             it.variantId,
@@ -21468,6 +25572,35 @@ var ShippingService = class {
       ipAddress: "127.0.0.1",
       severity: shouldRestockInventory ? "WARNING" : "INFO"
     });
+    const courierName = payload.courier_name || updatedOrder.courierPartner || shipment?.carrier;
+    const trackingNo = awb || updatedOrder.awbNumber || updatedOrder.courierTrackingNumber || shipment?.awbCode;
+    if (mappedFulfillmentStatus === "CANCELLED" && previousFulfillmentStatus !== "CANCELLED") {
+      dispatchOrderNotificationSafe("ORDER_CANCELLED", {
+        order: updatedOrder,
+        cancellationReason: updatedOrder.cancellationReason
+      });
+    } else if (mappedFulfillmentStatus === "DELIVERED" && previousFulfillmentStatus !== "DELIVERED") {
+      dispatchOrderNotificationSafe("ORDER_DELIVERED", {
+        order: updatedOrder,
+        courierPartner: courierName,
+        trackingNumber: trackingNo,
+        trackingUrl: webhookTrackingUrl
+      });
+    } else if (mappedFulfillmentStatus === "OUT_FOR_DELIVERY" && previousFulfillmentStatus !== "OUT_FOR_DELIVERY" && previousFulfillmentStatus !== "DELIVERED") {
+      dispatchOrderNotificationSafe("ORDER_OUT_FOR_DELIVERY", {
+        order: updatedOrder,
+        courierPartner: courierName,
+        trackingNumber: trackingNo,
+        trackingUrl: webhookTrackingUrl
+      });
+    } else if (mappedFulfillmentStatus === "SHIPPED" && !["SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED"].includes(previousFulfillmentStatus)) {
+      dispatchOrderNotificationSafe("ORDER_SHIPPED", {
+        order: updatedOrder,
+        courierPartner: courierName,
+        trackingNumber: trackingNo,
+        trackingUrl: webhookTrackingUrl
+      });
+    }
     return {
       success: true,
       message: `Shipment status updated to ${rawStatus}.`
@@ -21484,12 +25617,16 @@ var ShippingService = class {
     if (!res.success) {
       return { success: false, error: res.message };
     }
+    let cancelledOrder = null;
     if (shipment) {
       const order = await orderRepository.findById(shipment.orderId);
       if (order && !["DELIVERED", "CANCELLED", "RETURNED"].includes(order.fulfillmentStatus)) {
         order.fulfillmentStatus = "CANCELLED";
         order.cancelledAt = /* @__PURE__ */ new Date();
         order.cancellationReason = reason || "Shipment cancelled by operator";
+        if (!order.refundStatus) {
+          order.refundStatus = order.paymentStatus === "PAID" ? "REFUND_INITIATED" : order.paymentMethod?.toUpperCase() === "COD" ? "NOT_APPLICABLE_COD" : "NOT_APPLICABLE_UNPAID";
+        }
         order.timeline.push({
           status: "CANCELLED",
           timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -21497,7 +25634,7 @@ var ShippingService = class {
           actorId: operatorId,
           actorName: "Operations"
         });
-        await orderRepository.update(order.id, order);
+        cancelledOrder = await orderRepository.update(order.id, order) || order;
       }
     }
     await auditRepository.record({
@@ -21510,6 +25647,12 @@ var ShippingService = class {
       newValue: reason || "Shipment cancelled on carrier network",
       severity: "WARNING"
     });
+    if (cancelledOrder) {
+      dispatchOrderNotificationSafe("ORDER_CANCELLED", {
+        order: cancelledOrder,
+        cancellationReason: cancelledOrder.cancellationReason
+      });
+    }
     return { success: true, message: res.message };
   }
   /**
@@ -21529,8 +25672,8 @@ var shippingService = new ShippingService();
 // server/repositories/customerRepository.ts
 init_prisma();
 init_storageHelper();
-import fs16 from "fs";
-import path14 from "path";
+import fs18 from "fs";
+import path16 from "path";
 var CUSTOMERS_STORE_PATH = resolveSecureStorePath("customers-store.json");
 var SESSIONS_STORE_PATH2 = resolveSecureStorePath("customer-sessions.json");
 var CustomerRepository = class {
@@ -21544,8 +25687,8 @@ var CustomerRepository = class {
     if (this.loaded) return;
     this.loaded = true;
     try {
-      if (fs16.existsSync(CUSTOMERS_STORE_PATH)) {
-        const parsed = JSON.parse(fs16.readFileSync(CUSTOMERS_STORE_PATH, "utf-8"));
+      if (fs18.existsSync(CUSTOMERS_STORE_PATH)) {
+        const parsed = JSON.parse(fs18.readFileSync(CUSTOMERS_STORE_PATH, "utf-8"));
         if (Array.isArray(parsed)) {
           for (const c of parsed) {
             if (c?.id) {
@@ -21562,8 +25705,8 @@ var CustomerRepository = class {
       console.warn("[CustomerRepo] Failed to load customers store:", err);
     }
     try {
-      if (fs16.existsSync(SESSIONS_STORE_PATH2)) {
-        const parsed = JSON.parse(fs16.readFileSync(SESSIONS_STORE_PATH2, "utf-8"));
+      if (fs18.existsSync(SESSIONS_STORE_PATH2)) {
+        const parsed = JSON.parse(fs18.readFileSync(SESSIONS_STORE_PATH2, "utf-8"));
         if (Array.isArray(parsed)) {
           for (const s of parsed) {
             if (s?.token && s?.isValid !== false) {
@@ -21578,11 +25721,11 @@ var CustomerRepository = class {
   }
   persistCustomersToDisk() {
     try {
-      const dir = path14.dirname(CUSTOMERS_STORE_PATH);
-      if (!fs16.existsSync(dir)) fs16.mkdirSync(dir, { recursive: true });
+      const dir = path16.dirname(CUSTOMERS_STORE_PATH);
+      if (!fs18.existsSync(dir)) fs18.mkdirSync(dir, { recursive: true });
       const tmp = `${CUSTOMERS_STORE_PATH}.${process.pid}.tmp`;
-      fs16.writeFileSync(tmp, JSON.stringify(Array.from(this.customers.values()), null, 2), "utf-8");
-      fs16.renameSync(tmp, CUSTOMERS_STORE_PATH);
+      fs18.writeFileSync(tmp, JSON.stringify(Array.from(this.customers.values()), null, 2), "utf-8");
+      fs18.renameSync(tmp, CUSTOMERS_STORE_PATH);
     } catch (err) {
       console.warn("[CustomerRepo] Failed to save customers store:", err);
     }
@@ -21593,11 +25736,11 @@ var CustomerRepository = class {
       const active = Array.from(this.sessions.values()).filter(
         (s) => s.isValid && new Date(s.expiresAt).getTime() > now
       );
-      const dir = path14.dirname(SESSIONS_STORE_PATH2);
-      if (!fs16.existsSync(dir)) fs16.mkdirSync(dir, { recursive: true });
+      const dir = path16.dirname(SESSIONS_STORE_PATH2);
+      if (!fs18.existsSync(dir)) fs18.mkdirSync(dir, { recursive: true });
       const tmp = `${SESSIONS_STORE_PATH2}.${process.pid}.tmp`;
-      fs16.writeFileSync(tmp, JSON.stringify(active, null, 2), "utf-8");
-      fs16.renameSync(tmp, SESSIONS_STORE_PATH2);
+      fs18.writeFileSync(tmp, JSON.stringify(active, null, 2), "utf-8");
+      fs18.renameSync(tmp, SESSIONS_STORE_PATH2);
     } catch (err) {
       console.warn("[CustomerRepo] Failed to save customer sessions store:", err);
     }
@@ -21887,12 +26030,16 @@ var CustomerRepository = class {
 };
 var customerRepository = new CustomerRepository();
 
+// server/routes/apiRouter.ts
+init_productRepository();
+
 // server/repositories/reviewRepository.ts
 init_prisma();
 init_storageHelper();
-import fs17 from "fs";
-import path15 from "path";
-import crypto11 from "crypto";
+init_productRepository();
+import fs19 from "fs";
+import path17 from "path";
+import crypto16 from "crypto";
 var STORE_PATH6 = resolveSecureStorePath("reviews-store.json", "public/generated-assets/reviews-store.json");
 function normalizeFitFeedback(raw) {
   if (!raw) return void 0;
@@ -21911,12 +26058,12 @@ var ReviewRepository = class {
     if (this.initialized) return;
     this.initialized = true;
     try {
-      const dir = path15.dirname(STORE_PATH6);
-      if (!fs17.existsSync(dir)) {
-        fs17.mkdirSync(dir, { recursive: true });
+      const dir = path17.dirname(STORE_PATH6);
+      if (!fs19.existsSync(dir)) {
+        fs19.mkdirSync(dir, { recursive: true });
       }
-      if (fs17.existsSync(STORE_PATH6)) {
-        const raw = fs17.readFileSync(STORE_PATH6, "utf-8");
+      if (fs19.existsSync(STORE_PATH6)) {
+        const raw = fs19.readFileSync(STORE_PATH6, "utf-8");
         const list = JSON.parse(raw);
         if (Array.isArray(list)) {
           for (const item of list) {
@@ -21932,14 +26079,14 @@ var ReviewRepository = class {
   }
   saveToDisk() {
     try {
-      const dir = path15.dirname(STORE_PATH6);
-      if (!fs17.existsSync(dir)) {
-        fs17.mkdirSync(dir, { recursive: true });
+      const dir = path17.dirname(STORE_PATH6);
+      if (!fs19.existsSync(dir)) {
+        fs19.mkdirSync(dir, { recursive: true });
       }
       const list = Array.from(this.fallbackReviews.values());
       const tmpPath = `${STORE_PATH6}.tmp`;
-      fs17.writeFileSync(tmpPath, JSON.stringify(list, null, 2), "utf-8");
-      fs17.renameSync(tmpPath, STORE_PATH6);
+      fs19.writeFileSync(tmpPath, JSON.stringify(list, null, 2), "utf-8");
+      fs19.renameSync(tmpPath, STORE_PATH6);
     } catch (err) {
       console.warn("[REVIEW_REPO] Failed to save reviews disk store:", err);
     }
@@ -22099,7 +26246,7 @@ var ReviewRepository = class {
   async create(input) {
     this.ensureLoaded();
     const now = (/* @__PURE__ */ new Date()).toISOString();
-    const id = `rev-${crypto11.randomBytes(6).toString("hex")}`;
+    const id = `rev-${crypto16.randomBytes(6).toString("hex")}`;
     const clampedRating = Math.max(1, Math.min(5, Math.round(Number(input.rating || 5))));
     const fitFeedback = normalizeFitFeedback(input.fitFeedback);
     const record = {
@@ -22208,13 +26355,16 @@ var ReviewRepository = class {
 };
 var reviewRepository = new ReviewRepository();
 
+// server/routes/apiRouter.ts
+init_inventoryRepository();
+
 // server/repositories/returnRepository.ts
 init_prisma();
 init_storageHelper();
-import fs18 from "fs";
-import path16 from "path";
+import fs20 from "fs";
+import path18 from "path";
 var STORE_PATH7 = resolveSecureStorePath("returns-store.json");
-var RETURN_PROOFS_DIR = path16.join(path16.dirname(STORE_PATH7), "return-proofs");
+var RETURN_PROOFS_DIR = path18.join(path18.dirname(STORE_PATH7), "return-proofs");
 var ReturnRepository = class {
   constructor() {
     this.returns = /* @__PURE__ */ new Map();
@@ -22225,11 +26375,11 @@ var ReturnRepository = class {
     if (this.initialized) return;
     this.initialized = true;
     try {
-      if (!fs18.existsSync(RETURN_PROOFS_DIR)) {
-        fs18.mkdirSync(RETURN_PROOFS_DIR, { recursive: true });
+      if (!fs20.existsSync(RETURN_PROOFS_DIR)) {
+        fs20.mkdirSync(RETURN_PROOFS_DIR, { recursive: true });
       }
-      if (fs18.existsSync(STORE_PATH7)) {
-        const parsed = JSON.parse(fs18.readFileSync(STORE_PATH7, "utf-8"));
+      if (fs20.existsSync(STORE_PATH7)) {
+        const parsed = JSON.parse(fs20.readFileSync(STORE_PATH7, "utf-8"));
         if (Array.isArray(parsed)) {
           for (const rec of parsed) {
             if (rec?.id) {
@@ -22244,14 +26394,14 @@ var ReturnRepository = class {
   }
   saveToDisk() {
     try {
-      const dir = path16.dirname(STORE_PATH7);
-      if (!fs18.existsSync(dir)) fs18.mkdirSync(dir, { recursive: true });
+      const dir = path18.dirname(STORE_PATH7);
+      if (!fs20.existsSync(dir)) fs20.mkdirSync(dir, { recursive: true });
       const list = Array.from(this.returns.values()).sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
       const tmp = `${STORE_PATH7}.${process.pid}.tmp`;
-      fs18.writeFileSync(tmp, JSON.stringify(list, null, 2), "utf-8");
-      fs18.renameSync(tmp, STORE_PATH7);
+      fs20.writeFileSync(tmp, JSON.stringify(list, null, 2), "utf-8");
+      fs20.renameSync(tmp, STORE_PATH7);
     } catch (err) {
       console.error("[ReturnRepo] Failed to save returns store:", err);
     }
@@ -22390,9 +26540,10 @@ var ReturnRepository = class {
 var returnRepository = new ReturnRepository();
 
 // server/services/returnService.ts
-import crypto12 from "crypto";
-import fs19 from "fs";
-import path17 from "path";
+import crypto17 from "crypto";
+import fs21 from "fs";
+import path19 from "path";
+init_inventoryRepository();
 init_cmsRepository();
 var RETURN_ALLOWED_TRANSITIONS = {
   RETURN_REQUESTED: ["UNDER_REVIEW", "APPROVED", "REJECTED"],
@@ -22441,15 +26592,15 @@ var ReturnService = class {
     if (buffer.length > 5 * 1024 * 1024) {
       return { success: false, error: "Proof image must be 5 MB or smaller." };
     }
-    if (!fs19.existsSync(RETURN_PROOFS_DIR)) {
-      fs19.mkdirSync(RETURN_PROOFS_DIR, { recursive: true });
+    if (!fs21.existsSync(RETURN_PROOFS_DIR)) {
+      fs21.mkdirSync(RETURN_PROOFS_DIR, { recursive: true });
     }
     const safePrefix = (originalFilename || "proof").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 16) || "proof";
-    const filename = `ret-${safePrefix}-${Date.now()}-${crypto12.randomBytes(4).toString("hex")}.${ext}`;
-    const fullPath = path17.join(RETURN_PROOFS_DIR, filename);
+    const filename = `ret-${safePrefix}-${Date.now()}-${crypto17.randomBytes(4).toString("hex")}.${ext}`;
+    const fullPath = path19.join(RETURN_PROOFS_DIR, filename);
     const tmp = `${fullPath}.tmp`;
-    fs19.writeFileSync(tmp, buffer);
-    fs19.renameSync(tmp, fullPath);
+    fs21.writeFileSync(tmp, buffer);
+    fs21.renameSync(tmp, fullPath);
     return { success: true, filename };
   }
   async createReturnRequest(input, order) {
@@ -22522,7 +26673,7 @@ var ReturnService = class {
         const lineRefund = Number((unitRefund * qty).toFixed(2));
         totalRefundAmount = Number((totalRefundAmount + lineRefund).toFixed(2));
         returnItems.push({
-          id: `rit-${Date.now()}-${crypto12.randomBytes(3).toString("hex")}`,
+          id: `rit-${Date.now()}-${crypto17.randomBytes(3).toString("hex")}`,
           orderItemId: matchedOrderItem.id,
           productId: matchedOrderItem.productId,
           variantId: matchedOrderItem.variantId,
@@ -22536,10 +26687,10 @@ var ReturnService = class {
           restocked: false
         });
       }
-      const proofFiles = (Array.isArray(input.proofFiles) ? input.proofFiles : []).map((f) => path17.basename(String(f || "").trim())).filter((f) => /^[a-zA-Z0-9._-]+$/.test(f)).slice(0, 6);
+      const proofFiles = (Array.isArray(input.proofFiles) ? input.proofFiles : []).map((f) => path19.basename(String(f || "").trim())).filter((f) => /^[a-zA-Z0-9._-]+$/.test(f)).slice(0, 6);
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const returnNumber = `RET-${(/* @__PURE__ */ new Date()).getFullYear()}-${Math.floor(1e4 + Math.random() * 9e4)}`;
-      const retId = `ret-${Date.now()}-${crypto12.randomBytes(4).toString("hex")}`;
+      const retId = `ret-${Date.now()}-${crypto17.randomBytes(4).toString("hex")}`;
       const record = {
         id: retId,
         returnNumber,
@@ -22657,7 +26808,7 @@ var ReturnService = class {
       const prevStatus = ret.status;
       ret.status = targetStatus;
       ret.history.push({
-        id: `rh-${Date.now()}-${crypto12.randomBytes(2).toString("hex")}`,
+        id: `rh-${Date.now()}-${crypto17.randomBytes(2).toString("hex")}`,
         fromStatus: prevStatus,
         toStatus: targetStatus,
         note: payload?.rejectionReason || payload?.note || `Transitioned to ${targetStatus}`,
@@ -22822,7 +26973,7 @@ var ReturnService = class {
         console.warn("[ReturnService] Finance expense log note:", fErr);
       }
       ret.history.push({
-        id: `rh-${Date.now()}-${crypto12.randomBytes(2).toString("hex")}`,
+        id: `rh-${Date.now()}-${crypto17.randomBytes(2).toString("hex")}`,
         fromStatus: "REFUND_PROCESSING",
         toStatus: "REFUNDED",
         note: `Refund of \u20B9${refundRupees} issued via ${ret.refundMethod} (ID: ${ret.refundId})`,
@@ -22868,7 +27019,7 @@ var returnService = new ReturnService();
 init_cmsRepository();
 
 // server/services/firebaseAuthService.ts
-import crypto13 from "crypto";
+import crypto18 from "crypto";
 var GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 var FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "tori-wear";
 var cachedCerts = {};
@@ -22937,7 +27088,7 @@ async function verifyFirebaseIdToken(idToken) {
   if (!certPem) {
     throw new Error("Unknown Firebase signing certificate.");
   }
-  const verifier = crypto13.createVerify("RSA-SHA256");
+  const verifier = crypto18.createVerify("RSA-SHA256");
   verifier.update(`${headerB64}.${payloadB64}`);
   verifier.end();
   const signature = decodeBase64Url(sigB64);
@@ -23224,6 +27375,14 @@ function validateCreateOrderInput(body) {
       if (typeof item.quantity !== "number" || item.quantity < 1 || item.quantity > 10) {
         errors.push("Quantity must be an integer between 1 and 10.");
       }
+      if (item.isCustomDesign || isCustomPrintProductId(item.productId)) {
+        if (!isValidCustomDesignUrl(item.customDesignUrl)) {
+          errors.push("Custom PNG print items require a valid uploaded PNG artwork file.");
+        }
+        if (item.customNotes && String(item.customNotes).length > 500) {
+          errors.push("Custom modification instructions must be 500 characters or fewer.");
+        }
+      }
     }
   }
   return { valid: errors.length === 0, errors };
@@ -23239,6 +27398,9 @@ function validateQuoteOrderInput(body) {
       }
       if (item.quantity !== void 0 && (typeof item.quantity !== "number" || item.quantity < 1)) {
         errors.push("Item quantity must be a positive number.");
+      }
+      if ((item.isCustomDesign || isCustomPrintProductId(item.productId)) && item.customDesignUrl && !isValidCustomDesignUrl(item.customDesignUrl)) {
+        errors.push("Custom design URL must reference a valid PNG image.");
       }
     }
   }
@@ -23299,17 +27461,18 @@ function validatePaymentVerificationInput(body) {
 
 // server/services/storage/mediaCleanupService.ts
 init_prisma();
-import path19 from "path";
+init_productRepository();
 init_cmsRepository();
+import path21 from "path";
 init_storageAdapter();
 
 // server/services/storage/durableMediaStateStore.ts
 init_prisma();
 init_storageHelper();
 init_mediaCoordination();
-import fs20 from "fs";
-import path18 from "path";
-import crypto14 from "crypto";
+import fs22 from "fs";
+import path20 from "path";
+import crypto19 from "crypto";
 var MEDIA_TOMBSTONE_RETENTION_MS = 24 * 60 * 60 * 1e3;
 var DEFAULT_MAX_CAS_RETRIES = 5;
 function buildPendingTombstoneKey(compositeKey) {
@@ -23615,7 +27778,7 @@ function createPrismaMySqlMediaStateBackend(prismaProvider = () => getRawPrismaC
             if (typeof tx.$executeRawUnsafe === "function") {
               await tx.$executeRawUnsafe(
                 "INSERT INTO `website_settings` (`id`, `key`, `value`, `group`, `description`, `isPublic`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                `mstate-${crypto14.randomBytes(8).toString("hex")}`,
+                `mstate-${crypto19.randomBytes(8).toString("hex")}`,
                 MEDIA_CLEANUP_MYSQL_KEY,
                 nextValue,
                 MEDIA_CLEANUP_MYSQL_GROUP,
@@ -23677,7 +27840,7 @@ var DurableMediaStateStore = class {
     this.hydrated = false;
     this.mutationChain = Promise.resolve();
     this.now = options?.now || (() => Date.now());
-    this.instanceId = options?.instanceId || `node-${process.pid}-${crypto14.randomBytes(4).toString("hex")}`;
+    this.instanceId = options?.instanceId || `node-${process.pid}-${crypto19.randomBytes(4).toString("hex")}`;
     this.runtimeFilePath = options?.runtimeFilePath || resolveSecureStorePath("media_cleanup_state.json");
     this.mysqlBackend = options?.mysqlBackend === void 0 ? createPrismaMySqlMediaStateBackend() : options.mysqlBackend;
     this.maxCasRetries = Math.max(1, options?.maxCasRetries ?? DEFAULT_MAX_CAS_RETRIES);
@@ -23702,8 +27865,8 @@ var DurableMediaStateStore = class {
   }
   async readDiskState(nowMs) {
     try {
-      if (!fs20.existsSync(this.runtimeFilePath)) return null;
-      const raw = await fs20.promises.readFile(this.runtimeFilePath, "utf8");
+      if (!fs22.existsSync(this.runtimeFilePath)) return null;
+      const raw = await fs22.promises.readFile(this.runtimeFilePath, "utf8");
       if (!raw.trim()) return null;
       return parseEnvelopeJson(raw, this.instanceId, nowMs);
     } catch (err) {
@@ -23712,18 +27875,18 @@ var DurableMediaStateStore = class {
     }
   }
   async writeDiskStateAtomic(envelope) {
-    const dir = path18.dirname(this.runtimeFilePath);
-    const tmpPath = `${this.runtimeFilePath}.${process.pid}.${crypto14.randomBytes(6).toString("hex")}.tmp`;
+    const dir = path20.dirname(this.runtimeFilePath);
+    const tmpPath = `${this.runtimeFilePath}.${process.pid}.${crypto19.randomBytes(6).toString("hex")}.tmp`;
     try {
-      await fs20.promises.mkdir(dir, { recursive: true });
-      await fs20.promises.writeFile(tmpPath, JSON.stringify(envelope, null, 2), "utf8");
-      await fs20.promises.rename(tmpPath, this.runtimeFilePath);
+      await fs22.promises.mkdir(dir, { recursive: true });
+      await fs22.promises.writeFile(tmpPath, JSON.stringify(envelope, null, 2), "utf8");
+      await fs22.promises.rename(tmpPath, this.runtimeFilePath);
       return true;
     } catch (err) {
       console.warn("[MEDIA-STATE] Failed atomic runtime JSON write:", err?.message || err);
       try {
-        if (fs20.existsSync(tmpPath)) {
-          await fs20.promises.unlink(tmpPath);
+        if (fs22.existsSync(tmpPath)) {
+          await fs22.promises.unlink(tmpPath);
         }
       } catch {
       }
@@ -23950,7 +28113,7 @@ var DurableMediaStateStore = class {
       if (typeof tx?.$executeRawUnsafe === "function") {
         await tx.$executeRawUnsafe(
           "INSERT INTO `website_settings` (`id`, `key`, `value`, `group`, `description`, `isPublic`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          `mstate-${crypto14.randomBytes(8).toString("hex")}`,
+          `mstate-${crypto19.randomBytes(8).toString("hex")}`,
           MEDIA_CLEANUP_MYSQL_KEY,
           nextValue,
           MEDIA_CLEANUP_MYSQL_GROUP,
@@ -24182,12 +28345,12 @@ var MediaCleanupService = class {
     if (options?.coordinator) {
       this.coordinator = options.coordinator;
     } else if (options?.stateStore || options?.storageAdapterProvider || options?.referenceProviders?.getPrismaClient) {
-      const baseDir = path19.dirname(this.stateStore.getRuntimeFilePath());
+      const baseDir = path21.dirname(this.stateStore.getRuntimeFilePath());
       this.coordinator = new MediaWriteCoordinator({
         prismaProvider: this.refs.getPrismaClient || (() => getRawPrismaClient()),
         storageAdapterProvider: this.getStorage,
-        localCoordinationFilePath: path19.join(baseDir, "media_write_coordination.json"),
-        localRetiredFilePath: path19.join(baseDir, "media_retired_keys.json"),
+        localCoordinationFilePath: path21.join(baseDir, "media_write_coordination.json"),
+        localRetiredFilePath: path21.join(baseDir, "media_retired_keys.json"),
         workerId: this.stateStore.instanceId,
         now: this.now
       });
@@ -24517,6 +28680,9 @@ var MediaCleanupService = class {
     for (const order of orders || []) {
       for (const item of order?.items || []) {
         if (typeof item?.image === "string" && item.image.trim()) rawUrls.add(item.image.trim());
+        if (typeof item?.customDesignUrl === "string" && item.customDesignUrl.trim()) {
+          rawUrls.add(item.customDesignUrl.trim());
+        }
       }
     }
     const prismaClient = this.refs.getPrismaClient ? this.refs.getPrismaClient() : null;
@@ -24562,9 +28728,10 @@ var MediaCleanupService = class {
       }
       if (prismaClient.orderItem?.findMany) {
         queries.push(
-          prismaClient.orderItem.findMany({ select: { image: true } }).then((rows) => {
+          prismaClient.orderItem.findMany({ select: { image: true, customDesignUrl: true } }).then((rows) => {
             for (const row of rows || []) {
               if (row?.image) rawUrls.add(row.image);
+              if (row?.customDesignUrl) rawUrls.add(row.customDesignUrl);
             }
           })
         );
@@ -24709,9 +28876,10 @@ var MediaCleanupService = class {
     }
     if (tx.orderItem?.findMany) {
       queries.push(
-        tx.orderItem.findMany({ select: { image: true } }).then((rows) => {
+        tx.orderItem.findMany({ select: { image: true, customDesignUrl: true } }).then((rows) => {
           for (const row of rows || []) {
             if (row?.image) rawUrls.add(row.image);
+            if (row?.customDesignUrl) rawUrls.add(row.customDesignUrl);
           }
         })
       );
@@ -24807,7 +28975,10 @@ var MediaCleanupService = class {
     extractAllMediaUrlsFromValue(frontPageCms, repoUrls);
     extractAllMediaUrlsFromValue(storeSettings, repoUrls);
     for (const order of orders || []) {
-      for (const item of order?.items || []) if (typeof item?.image === "string") repoUrls.add(item.image);
+      for (const item of order?.items || []) {
+        if (typeof item?.image === "string") repoUrls.add(item.image);
+        if (typeof item?.customDesignUrl === "string") repoUrls.add(item.customDesignUrl);
+      }
     }
     for (const url of repoUrls) {
       if (storage.resolveManagedStorageKey(url) === storageKey) {
@@ -25504,6 +29675,10 @@ var mediaCleanupService = new MediaCleanupService({ coordinator: mediaWriteCoord
 
 // server/routes/apiRouter.ts
 init_mediaCoordination();
+init_storageAdapter();
+init_backInStockRepository();
+init_backInStockService();
+init_backInStockTemplates();
 var apiRouter = Router2();
 var ROLE_PERMISSION_FALLBACKS2 = {
   STORE_MANAGER: {
@@ -25789,7 +29964,7 @@ apiRouter.post("/v1/customers/auth/firebase", async (req, res) => {
     if (!customer && verified.email) {
       customer = await customerRepository.findByEmailOrPhone(verified.email);
     }
-    const resolvedId = customer?.id || `cust-${crypto15.randomBytes(8).toString("hex")}`;
+    const resolvedId = customer?.id || `cust-${crypto20.randomBytes(8).toString("hex")}`;
     const savedCustomer = await customerRepository.save({
       id: resolvedId,
       firebaseUid: verified.uid,
@@ -25809,7 +29984,7 @@ apiRouter.post("/v1/customers/auth/firebase", async (req, res) => {
     if (savedCustomer.status === "SUSPENDED") {
       return res.status(403).json({ success: false, error: "Customer account is suspended." });
     }
-    const sessionToken = `cust_sess_${crypto15.randomBytes(32).toString("hex")}`;
+    const sessionToken = `cust_sess_${crypto20.randomBytes(32).toString("hex")}`;
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3);
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     await customerRepository.saveSession({
@@ -26772,6 +30947,314 @@ async function isStaffOrAdmin(req) {
   const legacy = await authStore.getUserByTokenAsync(token);
   return Boolean(legacy && String(legacy.role || "").toUpperCase() !== "CUSTOMER");
 }
+var customUploadRateBuckets = /* @__PURE__ */ new Map();
+function isCustomUploadRateLimited(ip) {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1e3;
+  const maxUploads = 25;
+  const existing = (customUploadRateBuckets.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (existing.length >= maxUploads) {
+    customUploadRateBuckets.set(ip, existing);
+    return true;
+  }
+  existing.push(now);
+  customUploadRateBuckets.set(ip, existing);
+  return false;
+}
+apiRouter.get("/v1/custom-designs/config", async (_req, res) => {
+  try {
+    const [settings, allOrders] = await Promise.all([
+      cmsRepository.getStoreSettings(),
+      orderRepository.getAll()
+    ]);
+    const studioConfig = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const activeTiers = studioConfig.tiers.filter((t) => t.enabled !== false);
+    const activeColors = studioConfig.colors.filter((c) => c.enabled !== false);
+    const activePrintSizes = studioConfig.printSizes.filter((s) => s.enabled !== false);
+    const mergedSubmissions = buildMergedCustomDesignSubmissions(studioConfig, allOrders);
+    const approvedGallery = studioConfig.showcaseEnabled ? mergedSubmissions.filter((s) => s.status === "APPROVED" || s.status === "FEATURED").map((s) => ({
+      id: s.id,
+      title: s.title,
+      designUrl: s.designUrl,
+      customerDisplayName: s.customerDisplayName,
+      fitStyle: s.fitStyle,
+      color: s.color,
+      placement: s.placement,
+      printSize: s.printSize,
+      status: s.status,
+      createdAt: s.createdAt
+    })) : [];
+    res.json({
+      success: true,
+      data: {
+        tiers: activeTiers.length > 0 ? activeTiers : studioConfig.tiers.slice(0, 1),
+        placements: studioConfig.placements,
+        colors: activeColors.length > 0 ? activeColors : studioConfig.colors.slice(0, 1),
+        printSizes: activePrintSizes.length > 0 ? activePrintSizes : studioConfig.printSizes.slice(0, 1),
+        showcaseEnabled: studioConfig.showcaseEnabled,
+        approvedGallery,
+        acceptedFormat: "image/png",
+        maxSizeBytes: 15 * 1024 * 1024
+      }
+    });
+  } catch (err) {
+    console.error("[API] Custom design config error:", err);
+    res.json({
+      success: true,
+      data: {
+        tiers: DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.tiers,
+        placements: DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.placements,
+        colors: DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.colors,
+        printSizes: DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.printSizes,
+        showcaseEnabled: true,
+        approvedGallery: [],
+        acceptedFormat: "image/png",
+        maxSizeBytes: 15 * 1024 * 1024
+      }
+    });
+  }
+});
+apiRouter.get("/v1/admin/custom-designs/studio", requireStaffPermission2("products.view"), async (_req, res) => {
+  try {
+    const [settings, allOrders] = await Promise.all([
+      cmsRepository.getStoreSettings(),
+      orderRepository.getAll()
+    ]);
+    const studioConfig = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const submissions = buildMergedCustomDesignSubmissions(studioConfig, allOrders);
+    return res.json({
+      success: true,
+      data: {
+        config: {
+          tiers: studioConfig.tiers,
+          colors: studioConfig.colors,
+          placements: studioConfig.placements,
+          printSizes: studioConfig.printSizes,
+          showcaseEnabled: studioConfig.showcaseEnabled
+        },
+        submissions,
+        summary: {
+          total: submissions.length,
+          approved: submissions.filter((s) => s.status === "APPROVED").length,
+          featured: submissions.filter((s) => s.status === "FEATURED").length,
+          pending: submissions.filter((s) => s.status === "PENDING_REVIEW").length,
+          hidden: submissions.filter((s) => s.status === "HIDDEN").length
+        }
+      }
+    });
+  } catch (err) {
+    console.error("[API] Admin custom studio fetch error:", err);
+    return res.status(500).json({ success: false, error: err?.message || "Failed to load custom print studio." });
+  }
+});
+apiRouter.put("/v1/admin/custom-designs/config", requireStaffPermission2("products.edit"), async (req, res) => {
+  try {
+    const settings = await cmsRepository.getStoreSettings();
+    const existingStudio = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const body = req.body || {};
+    if (body.tiers !== void 0 && (!Array.isArray(body.tiers) || body.tiers.length === 0)) {
+      return res.status(400).json({ success: false, error: "At least one custom T-shirt tier is required." });
+    }
+    if (body.colors !== void 0 && (!Array.isArray(body.colors) || body.colors.length === 0)) {
+      return res.status(400).json({ success: false, error: "At least one T-shirt blank color is required." });
+    }
+    if (body.placements !== void 0 && (!Array.isArray(body.placements) || body.placements.length === 0)) {
+      return res.status(400).json({ success: false, error: "At least one print placement option is required." });
+    }
+    if (body.printSizes !== void 0 && (!Array.isArray(body.printSizes) || body.printSizes.length === 0)) {
+      return res.status(400).json({ success: false, error: "At least one design print size is required." });
+    }
+    const nextStudio = normalizeCustomPrintStudioConfig({
+      tiers: body.tiers !== void 0 ? body.tiers : existingStudio.tiers,
+      colors: body.colors !== void 0 ? body.colors : existingStudio.colors,
+      placements: body.placements !== void 0 ? body.placements : existingStudio.placements,
+      printSizes: body.printSizes !== void 0 ? body.printSizes : existingStudio.printSizes,
+      showcaseEnabled: body.showcaseEnabled !== void 0 ? Boolean(body.showcaseEnabled) : existingStudio.showcaseEnabled,
+      gallerySubmissions: existingStudio.gallerySubmissions
+    });
+    if (!nextStudio.tiers.some((t) => t.enabled !== false)) {
+      return res.status(400).json({ success: false, error: "At least one custom T-shirt tier must remain enabled." });
+    }
+    if (!nextStudio.colors.some((c) => c.enabled !== false)) {
+      return res.status(400).json({ success: false, error: "At least one blank T-shirt color must remain enabled." });
+    }
+    if (!nextStudio.printSizes.some((s) => s.enabled !== false)) {
+      return res.status(400).json({ success: false, error: "At least one design print size must remain enabled." });
+    }
+    const actorId = req.staffUser?.id || req.user?.id || "ADMIN";
+    await cmsRepository.updateStoreSettings({ customPrintStudio: nextStudio }, actorId);
+    return res.json({
+      success: true,
+      data: {
+        tiers: nextStudio.tiers,
+        colors: nextStudio.colors,
+        placements: nextStudio.placements,
+        printSizes: nextStudio.printSizes,
+        showcaseEnabled: nextStudio.showcaseEnabled
+      }
+    });
+  } catch (err) {
+    console.error("[API] Admin custom studio config save error:", err);
+    return res.status(500).json({ success: false, error: err?.message || "Failed to update custom print configuration." });
+  }
+});
+apiRouter.patch("/v1/admin/custom-designs/submissions/:id", requireStaffPermission2("products.edit"), async (req, res) => {
+  try {
+    const submissionId = String(req.params.id || "").trim();
+    if (!submissionId) {
+      return res.status(400).json({ success: false, error: "Submission ID is required." });
+    }
+    const [settings, allOrders] = await Promise.all([
+      cmsRepository.getStoreSettings(),
+      orderRepository.getAll()
+    ]);
+    const studioConfig = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const merged = buildMergedCustomDesignSubmissions(studioConfig, allOrders);
+    const existing = merged.find((s) => s.id === submissionId);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: "Custom PNG submission not found." });
+    }
+    const validStatuses = ["PENDING_REVIEW", "APPROVED", "FEATURED", "HIDDEN"];
+    const rawStatus = req.body?.status ? String(req.body.status).toUpperCase() : existing.status;
+    if (!validStatuses.includes(rawStatus)) {
+      return res.status(400).json({ success: false, error: "Invalid gallery status." });
+    }
+    const updatedEntry = {
+      ...existing,
+      status: rawStatus,
+      title: typeof req.body?.title === "string" && req.body.title.trim() ? req.body.title.trim().slice(0, 120) : existing.title,
+      customerDisplayName: typeof req.body?.customerDisplayName === "string" && req.body.customerDisplayName.trim() ? req.body.customerDisplayName.trim().slice(0, 80) : existing.customerDisplayName,
+      fitStyle: typeof req.body?.fitStyle === "string" && req.body.fitStyle.trim() ? req.body.fitStyle.trim().slice(0, 80) : existing.fitStyle,
+      color: typeof req.body?.color === "string" && req.body.color.trim() ? req.body.color.trim().slice(0, 48) : existing.color,
+      placement: typeof req.body?.placement === "string" && req.body.placement.trim() ? req.body.placement.trim().slice(0, 48) : existing.placement,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const nextSubmissions = [...studioConfig.gallerySubmissions];
+    const idx = nextSubmissions.findIndex((g) => g.id === submissionId);
+    if (idx > -1) {
+      nextSubmissions[idx] = updatedEntry;
+    } else {
+      nextSubmissions.unshift(updatedEntry);
+    }
+    const nextStudio = normalizeCustomPrintStudioConfig({
+      ...studioConfig,
+      gallerySubmissions: nextSubmissions
+    });
+    const actorId = req.staffUser?.id || req.user?.id || "ADMIN";
+    await cmsRepository.updateStoreSettings({ customPrintStudio: nextStudio }, actorId);
+    return res.json({ success: true, data: updatedEntry });
+  } catch (err) {
+    console.error("[API] Admin custom gallery moderation error:", err);
+    return res.status(500).json({ success: false, error: err?.message || "Failed to update submission status." });
+  }
+});
+apiRouter.post("/v1/admin/custom-designs/gallery", requireStaffPermission2("products.edit"), async (req, res) => {
+  try {
+    const { designUrl, filename, title, customerDisplayName, fitStyle, color, placement, status } = req.body || {};
+    if (!isValidCustomDesignUrl(designUrl)) {
+      return res.status(400).json({ success: false, error: "A valid uploaded custom PNG design URL is required." });
+    }
+    const settings = await cmsRepository.getStoreSettings();
+    const studioConfig = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const validStatuses = ["PENDING_REVIEW", "APPROVED", "FEATURED", "HIDDEN"];
+    const resolvedStatus = validStatuses.includes(String(status || "").toUpperCase()) ? String(status).toUpperCase() : "APPROVED";
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const newEntry = {
+      id: `gal-${Date.now()}-${crypto20.randomBytes(3).toString("hex")}`,
+      designUrl: String(designUrl).trim(),
+      filename: typeof filename === "string" && filename.trim() ? filename.trim().slice(0, 120) : "showcase-design.png",
+      title: typeof title === "string" && title.trim() ? title.trim().slice(0, 120) : "Featured Custom Print",
+      customerDisplayName: typeof customerDisplayName === "string" && customerDisplayName.trim() ? customerDisplayName.trim().slice(0, 80) : "TORI Creator",
+      fitStyle: typeof fitStyle === "string" && fitStyle.trim() ? fitStyle.trim().slice(0, 80) : studioConfig.tiers[0]?.fitStyle,
+      color: typeof color === "string" && color.trim() ? color.trim().slice(0, 48) : studioConfig.colors[0]?.name,
+      placement: typeof placement === "string" && placement.trim() ? placement.trim().slice(0, 48) : studioConfig.placements[0],
+      status: resolvedStatus,
+      curatedByAdmin: true,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    const nextStudio = normalizeCustomPrintStudioConfig({
+      ...studioConfig,
+      gallerySubmissions: [newEntry, ...studioConfig.gallerySubmissions]
+    });
+    const actorId = req.staffUser?.id || req.user?.id || "ADMIN";
+    await cmsRepository.updateStoreSettings({ customPrintStudio: nextStudio }, actorId);
+    await mediaCleanupService.markUrlsCommitted([newEntry.designUrl]).catch(() => {
+    });
+    return res.status(201).json({ success: true, data: newEntry });
+  } catch (err) {
+    console.error("[API] Admin add custom gallery entry error:", err);
+    return res.status(500).json({ success: false, error: err?.message || "Failed to add gallery submission." });
+  }
+});
+apiRouter.post("/v1/custom-designs/upload", async (req, res) => {
+  try {
+    const ip = (req.ip || req.socket.remoteAddress || "127.0.0.1").replace("::ffff:", "");
+    if (isCustomUploadRateLimited(ip)) {
+      return res.status(429).json({
+        success: false,
+        error: "Too many artwork uploads from this network. Please wait a few minutes and try again."
+      });
+    }
+    const { dataUrl, filename, sessionId } = req.body || {};
+    const validated = await validateAndPrepareCustomPngUpload(
+      String(dataUrl || ""),
+      typeof filename === "string" ? filename : void 0
+    );
+    const uniqueId = `${Date.now()}-${crypto20.randomBytes(6).toString("hex")}`;
+    const safeBase = validated.filename.replace(/\.png$/i, "");
+    const destinationPath = `custom-designs/${safeBase}-${uniqueId}.png`;
+    const storage = getStorageAdapter();
+    await mediaWriteCoordinator.assertKeysNotRetiredOrDeleting(
+      [buildMediaCompositeKey(storage.providerName, destinationPath)],
+      { codeOnRetired: "MEDIA_KEY_PERMANENTLY_RETIRED" }
+    );
+    const uploadRes = await storage.uploadFile(validated.buffer, destinationPath, "image/png", {
+      cacheControl: IMMUTABLE_IMAGE_CACHE_CONTROL
+    });
+    if (!uploadRes.success || !uploadRes.url) {
+      return res.status(uploadRes.statusCode || 502).json({
+        success: false,
+        error: uploadRes.error || "Failed to store uploaded PNG design."
+      });
+    }
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    const ownerId = String(authCustomer?.id || `GUEST:${ip}`).trim();
+    await mediaCleanupService.registerPendingUpload({
+      url: uploadRes.url,
+      ownerId,
+      sessionId: typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : void 0,
+      storageKey: uploadRes.destinationPath,
+      provider: storage.providerName
+    }).catch((regErr) => {
+      if (isMediaCoordinationError(regErr)) throw regErr;
+    });
+    return res.status(201).json({
+      success: true,
+      data: {
+        url: uploadRes.url,
+        filename: validated.filename,
+        width: validated.width,
+        height: validated.height,
+        hasAlpha: validated.hasAlpha,
+        sizeBytes: validated.sizeBytes,
+        contentType: "image/png"
+      }
+    });
+  } catch (err) {
+    if (err instanceof CustomPngValidationError) {
+      return res.status(err.statusCode).json({ success: false, error: err.message });
+    }
+    if (isMediaCoordinationError(err)) {
+      return res.status(409).json({ success: false, error: err.message });
+    }
+    console.error("[API] Custom PNG upload error:", err);
+    return res.status(400).json({
+      success: false,
+      error: err?.message || "Failed to upload custom PNG design."
+    });
+  }
+});
 apiRouter.post("/v1/orders", async (req, res) => {
   const validation = validateCreateOrderInput(req.body);
   if (!validation.valid) {
@@ -26783,12 +31266,20 @@ apiRouter.post("/v1/orders", async (req, res) => {
   const result = await mediaCleanupService.withMediaReferenceWrite(
     () => orderService.createOrder({
       ...req.body,
+      whatsappOptIn: req.body?.whatsappOptIn === true,
       customerId: authCustomer ? authCustomer.id : void 0,
       idempotencyKey: idempotencyKey || req.body.idempotencyKey
     }, ip)
   );
   if (!result.success) {
     return res.status(400).json(result);
+  }
+  if (result.order) {
+    const committedCustomUrls = (result.order.items || []).map((it) => it.customDesignUrl).filter((u) => typeof u === "string" && u.trim().length > 0);
+    if (committedCustomUrls.length > 0) {
+      mediaCleanupService.markUrlsCommitted(committedCustomUrls).catch(() => {
+      });
+    }
   }
   return res.status(201).json(result);
 });
@@ -27953,11 +32444,11 @@ apiRouter.get("/v1/returns/proof/:filename", async (req, res) => {
         return res.status(403).json({ success: false, error: "Access denied to return proof image." });
       }
     }
-    const filePath = path20.join(RETURN_PROOFS_DIR, path20.basename(filename));
-    if (!fs21.existsSync(filePath)) {
+    const filePath = path22.join(RETURN_PROOFS_DIR, path22.basename(filename));
+    if (!fs23.existsSync(filePath)) {
       return res.status(404).json({ success: false, error: "Proof image not found." });
     }
-    const ext = path20.extname(filename).toLowerCase();
+    const ext = path22.extname(filename).toLowerCase();
     const contentType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
     res.setHeader("Content-Type", contentType);
     res.setHeader("Cache-Control", "private, max-age=3600");
@@ -27989,7 +32480,7 @@ apiRouter.post("/v1/returns", async (req, res) => {
         requestType: body.requestType || body.resolutionType || "RETURN",
         reason: String(body.reason || body.reasonCategory || ""),
         comments: body.comments ?? body.description,
-        proofFiles: rawProofs.map((u) => path20.basename(String(u).split("?")[0] || "")),
+        proofFiles: rawProofs.map((u) => path22.basename(String(u).split("?")[0] || "")),
         items: Array.isArray(body.items) ? body.items : [],
         customer: {
           id: authCustomer?.id || order.customerId,
@@ -28123,6 +32614,221 @@ apiRouter.post("/v1/admin/returns/:id/verify-refund", requireStaffPermission2("o
     });
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message || "Failed to verify refund status." });
+  }
+});
+apiRouter.post("/v1/back-in-stock/subscribe", async (req, res) => {
+  try {
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    const body = req.body || {};
+    const productId = String(body.productId || "").trim();
+    const variantId = body.variantId ? String(body.variantId).trim() : void 0;
+    const size = String(body.size || "").trim();
+    const color = body.color ? String(body.color).trim() : void 0;
+    if (!productId || !size) {
+      return res.status(400).json({
+        success: false,
+        code: "MISSING_VARIANT_FIELDS",
+        error: "Product and exact size are required to subscribe for back-in-stock alerts."
+      });
+    }
+    const phone = body.phone !== void 0 && String(body.phone || "").trim() !== "" ? String(body.phone).trim() : authCustomer?.phone || null;
+    const email = body.email !== void 0 && String(body.email || "").trim() !== "" ? String(body.email).trim() : authCustomer?.email || null;
+    const customerName = body.customerName !== void 0 && String(body.customerName || "").trim() !== "" ? String(body.customerName).trim().slice(0, 120) : authCustomer?.name || null;
+    const result = await subscribeToBackInStock({
+      productId,
+      variantId,
+      size,
+      color,
+      customerId: authCustomer?.id || null,
+      customerName,
+      phone,
+      email,
+      whatsappConsent: body.whatsappConsent === true,
+      websiteEnabled: body.websiteEnabled !== void 0 ? Boolean(body.websiteEnabled) : Boolean(authCustomer?.id),
+      browserPushEnabled: Boolean(body.browserPushEnabled),
+      emailBackupEnabled: Boolean(body.emailBackupEnabled)
+    });
+    return res.status(result.alreadySubscribed ? 200 : 201).json({
+      success: true,
+      alreadySubscribed: result.alreadySubscribed,
+      message: result.alreadySubscribed ? "Your back-in-stock alert preferences for this exact size & color have been updated." : "You are on the restock waitlist! We will notify you as soon as this exact size & color is back in stock.",
+      data: {
+        id: result.subscription.id,
+        productId: result.subscription.productId,
+        productName: result.subscription.productName,
+        variantId: result.subscription.variantId,
+        size: result.subscription.size,
+        color: result.subscription.color,
+        whatsappConsent: result.subscription.whatsappConsent,
+        websiteEnabled: result.subscription.websiteEnabled,
+        browserPushEnabled: result.subscription.browserPushEnabled,
+        emailBackupEnabled: result.subscription.emailBackupEnabled,
+        status: result.subscription.status
+      }
+    });
+  } catch (err) {
+    if (err instanceof BackInStockValidationError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        code: err.code,
+        error: err.message
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: err?.message || "Unable to save back-in-stock subscription."
+    });
+  }
+});
+apiRouter.get("/v1/back-in-stock/my-subscriptions", async (req, res) => {
+  try {
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    if (!authCustomer) {
+      return res.status(401).json({ success: false, error: "Please sign in to view your restock alerts." });
+    }
+    const phoneE164 = authCustomer.phone ? normalizeBackInStockPhoneToE164(authCustomer.phone) : null;
+    const subs = await backInStockRepository.listSubscriptions({
+      customerId: authCustomer.id,
+      customerEmail: authCustomer.email || void 0,
+      customerPhone: phoneE164 || void 0,
+      limit: 100
+    });
+    return res.json({ success: true, data: subs });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to load restock alerts." });
+  }
+});
+apiRouter.delete("/v1/back-in-stock/subscriptions/:id", async (req, res) => {
+  try {
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    if (!authCustomer) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    const phoneE164 = authCustomer.phone ? normalizeBackInStockPhoneToE164(authCustomer.phone) : null;
+    const updated = await cancelCustomerBackInStockSubscription(String(req.params.id || ""), {
+      customerId: authCustomer.id,
+      email: authCustomer.email || null,
+      phoneE164
+    });
+    return res.json({ success: true, data: updated });
+  } catch (err) {
+    if (err instanceof BackInStockValidationError) {
+      return res.status(err.statusCode).json({ success: false, code: err.code, error: err.message });
+    }
+    return res.status(500).json({ success: false, error: err?.message || "Failed to cancel subscription." });
+  }
+});
+apiRouter.get("/v1/notifications/inbox", async (req, res) => {
+  try {
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    if (!authCustomer) {
+      return res.status(401).json({ success: false, error: "Sign in to view your notifications." });
+    }
+    const phoneE164 = authCustomer.phone ? normalizeBackInStockPhoneToE164(authCustomer.phone) : null;
+    const notifications = await backInStockRepository.listCustomerNotifications({
+      customerId: authCustomer.id,
+      email: authCustomer.email || null,
+      phoneE164,
+      limit: 50
+    });
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
+    return res.json({
+      success: true,
+      unreadCount,
+      data: notifications
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to load notifications." });
+  }
+});
+apiRouter.post("/v1/notifications/:id/read", async (req, res) => {
+  try {
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    if (!authCustomer) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    const notif = await backInStockRepository.findCustomerNotificationById(String(req.params.id || ""));
+    if (!notif) {
+      return res.status(404).json({ success: false, error: "Notification not found." });
+    }
+    const phoneE164 = authCustomer.phone ? normalizeBackInStockPhoneToE164(authCustomer.phone) : null;
+    const emailLower = authCustomer.email ? authCustomer.email.toLowerCase() : null;
+    const owns = notif.customerId && notif.customerId === authCustomer.id || emailLower && notif.customerEmail === emailLower || phoneE164 && notif.customerPhone === phoneE164;
+    if (!owns) {
+      return res.status(403).json({ success: false, error: "Forbidden." });
+    }
+    const updated = await backInStockRepository.markCustomerNotificationRead(notif.id);
+    return res.json({ success: true, data: updated });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to mark notification read." });
+  }
+});
+apiRouter.post("/v1/notifications/read-all", async (req, res) => {
+  try {
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    if (!authCustomer) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    const phoneE164 = authCustomer.phone ? normalizeBackInStockPhoneToE164(authCustomer.phone) : null;
+    const count = await backInStockRepository.markAllCustomerNotificationsRead({
+      customerId: authCustomer.id,
+      email: authCustomer.email || null,
+      phoneE164
+    });
+    return res.json({ success: true, markedRead: count });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to mark notifications read." });
+  }
+});
+apiRouter.post("/v1/notifications/:id/browser-push-status", async (req, res) => {
+  try {
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    if (!authCustomer) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    const status = String(req.body?.status || "").trim().toUpperCase();
+    if (!["DELIVERED", "FAILED", "SKIPPED", "UNSUPPORTED"].includes(status)) {
+      return res.status(400).json({ success: false, error: "Invalid browser push status." });
+    }
+    const notif = await backInStockRepository.findCustomerNotificationById(String(req.params.id || ""));
+    if (!notif) {
+      return res.status(404).json({ success: false, error: "Notification not found." });
+    }
+    const phoneE164 = authCustomer.phone ? normalizeBackInStockPhoneToE164(authCustomer.phone) : null;
+    const emailLower = authCustomer.email ? authCustomer.email.toLowerCase() : null;
+    const owns = notif.customerId && notif.customerId === authCustomer.id || emailLower && notif.customerEmail === emailLower || phoneE164 && notif.customerPhone === phoneE164;
+    if (!owns) {
+      return res.status(403).json({ success: false, error: "Forbidden." });
+    }
+    const updated = await backInStockRepository.updateBrowserPushStatus(notif.id, status);
+    return res.json({ success: true, data: updated });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to update browser push status." });
+  }
+});
+apiRouter.get("/v1/admin/back-in-stock", requireStaffPermission2("inventory.view"), async (req, res) => {
+  try {
+    const status = req.query.status ? String(req.query.status) : void 0;
+    const search = req.query.search ? String(req.query.search) : void 0;
+    const overview = await getAdminBackInStockOverview({ status, search });
+    return res.json({ success: true, data: overview });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to load back-in-stock overview." });
+  }
+});
+apiRouter.post("/v1/admin/back-in-stock/:id/retry", requireStaffPermission2("inventory.edit"), async (req, res) => {
+  try {
+    const result = await retryFailedBackInStockSubscription(String(req.params.id || ""));
+    return res.json({
+      success: true,
+      message: result.finalStatus === "NOTIFIED" ? "Failed channel(s) retried and delivered successfully." : "Retry completed; one or more channels still require attention.",
+      data: result
+    });
+  } catch (err) {
+    if (err instanceof BackInStockValidationError) {
+      return res.status(err.statusCode).json({ success: false, code: err.code, error: err.message });
+    }
+    return res.status(500).json({ success: false, error: err?.message || "Failed to retry back-in-stock delivery." });
   }
 });
 
@@ -28432,12 +33138,12 @@ financeRouter.post("/reset", requireFinanceAccess("delete"), async (req, res) =>
 // server/routes/cmsRouter.ts
 init_cmsRepository();
 import express, { Router as Router4 } from "express";
-import fs23 from "fs";
-import path22 from "path";
-import crypto18 from "crypto";
+import fs25 from "fs";
+import path24 from "path";
+import crypto23 from "crypto";
 
 // server/services/storage/imageOptimizer.ts
-import sharp from "sharp";
+import sharp2 from "sharp";
 var DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var DEFAULT_REGULAR_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 var DEFAULT_MAX_DIMENSION = 2560;
@@ -28515,7 +33221,7 @@ async function optimizeImageForStorage(inputBuffer, options = {}) {
   }
   let metadata;
   try {
-    metadata = await sharp(inputBuffer, {
+    metadata = await sharp2(inputBuffer, {
       animated: true,
       limitInputPixels: MAX_INPUT_PIXELS
     }).metadata();
@@ -28552,7 +33258,7 @@ async function optimizeImageForStorage(inputBuffer, options = {}) {
   const maxHeight = options.maxHeight ?? DEFAULT_MAX_DIMENSION;
   const quality = options.webpQuality ?? DEFAULT_WEBP_QUALITY;
   try {
-    const pipeline = sharp(inputBuffer, {
+    const pipeline = sharp2(inputBuffer, {
       limitInputPixels: MAX_INPUT_PIXELS
     }).rotate().resize({
       width: maxWidth,
@@ -28589,10 +33295,10 @@ async function optimizeImageForStorage(inputBuffer, options = {}) {
 init_storageAdapter();
 
 // server/services/storage/chunkUploadSessionManager.ts
-import fs22 from "fs";
+import fs24 from "fs";
 import os from "os";
-import path21 from "path";
-import crypto16 from "crypto";
+import path23 from "path";
+import crypto21 from "crypto";
 var DEFAULT_CHUNK_SESSION_TTL_MS = 15 * 60 * 1e3;
 var MAX_TOTAL_CHUNKS = 64;
 var ChunkUploadError = class extends Error {
@@ -28607,7 +33313,7 @@ var ChunkUploadSessionManager = class {
   constructor(options) {
     this.sessions = /* @__PURE__ */ new Map();
     this.sweepTimer = null;
-    this.stagingDir = path21.resolve(options?.stagingDir || path21.join(os.tmpdir(), "toriwear-upload-chunks"));
+    this.stagingDir = path23.resolve(options?.stagingDir || path23.join(os.tmpdir(), "toriwear-upload-chunks"));
     this.ttlMs = options?.ttlMs ?? DEFAULT_CHUNK_SESSION_TTL_MS;
     if (options?.enablePeriodicSweep !== false) {
       const intervalMs = Math.max(6e4, Math.min(this.ttlMs, 5 * 60 * 1e3));
@@ -28620,8 +33326,8 @@ var ChunkUploadSessionManager = class {
     }
   }
   getStagingDir() {
-    if (!fs22.existsSync(this.stagingDir)) {
-      fs22.mkdirSync(this.stagingDir, { recursive: true, mode: 448 });
+    if (!fs24.existsSync(this.stagingDir)) {
+      fs24.mkdirSync(this.stagingDir, { recursive: true, mode: 448 });
     }
     return this.stagingDir;
   }
@@ -28641,8 +33347,8 @@ var ChunkUploadSessionManager = class {
   safeUnlink(filePath) {
     if (!filePath) return;
     try {
-      if (fs22.existsSync(filePath)) {
-        fs22.unlinkSync(filePath);
+      if (fs24.existsSync(filePath)) {
+        fs24.unlinkSync(filePath);
       }
     } catch {
     }
@@ -28674,18 +33380,18 @@ var ChunkUploadSessionManager = class {
         this.safeUnlink(session.tmpFilePath);
         cleaned++;
       } else {
-        activePaths.add(path21.resolve(session.tmpFilePath));
+        activePaths.add(path23.resolve(session.tmpFilePath));
       }
     }
-    if (fs22.existsSync(this.stagingDir)) {
+    if (fs24.existsSync(this.stagingDir)) {
       try {
-        const entries = fs22.readdirSync(this.stagingDir);
+        const entries = fs24.readdirSync(this.stagingDir);
         for (const name of entries) {
           if (!name.startsWith("chunk-") || !name.endsWith(".bin")) continue;
-          const fullPath = path21.resolve(this.stagingDir, name);
+          const fullPath = path23.resolve(this.stagingDir, name);
           if (activePaths.has(fullPath)) continue;
           try {
-            const stat = fs22.statSync(fullPath);
+            const stat = fs24.statSync(fullPath);
             if (now - stat.mtimeMs > this.ttlMs) {
               this.safeUnlink(fullPath);
               cleaned++;
@@ -28743,8 +33449,8 @@ var ChunkUploadSessionManager = class {
         );
       }
       const stagingDir = this.getStagingDir();
-      const uniqueToken = crypto16.randomBytes(16).toString("hex");
-      const tmpFilePath = path21.join(stagingDir, `chunk-${uniqueToken}.bin`);
+      const uniqueToken = crypto21.randomBytes(16).toString("hex");
+      const tmpFilePath = path23.join(stagingDir, `chunk-${uniqueToken}.bin`);
       const session = {
         sessionKey,
         uploadId,
@@ -28761,7 +33467,7 @@ var ChunkUploadSessionManager = class {
       };
       this.sessions.set(sessionKey, session);
       try {
-        fs22.writeFileSync(tmpFilePath, chunkBuffer, { flag: "wx", mode: 384 });
+        fs24.writeFileSync(tmpFilePath, chunkBuffer, { flag: "wx", mode: 384 });
         session.totalBytesReceived = chunkBuffer.length;
         session.nextExpectedIndex = 1;
         session.updatedAt = Date.now();
@@ -28844,7 +33550,7 @@ var ChunkUploadSessionManager = class {
         "OUT_OF_ORDER_CHUNK"
       );
     }
-    if (!fs22.existsSync(existing.tmpFilePath)) {
+    if (!fs24.existsSync(existing.tmpFilePath)) {
       this.destroySession(sessionKey);
       throw new ChunkUploadError(
         "Upload staging file is missing or expired.",
@@ -28863,7 +33569,7 @@ var ChunkUploadSessionManager = class {
     }
     existing.inFlight = true;
     try {
-      fs22.appendFileSync(existing.tmpFilePath, chunkBuffer);
+      fs24.appendFileSync(existing.tmpFilePath, chunkBuffer);
       existing.totalBytesReceived += chunkBuffer.length;
       existing.nextExpectedIndex = chunkIndex + 1;
       existing.updatedAt = Date.now();
@@ -28890,7 +33596,7 @@ var ChunkUploadSessionManager = class {
     const totalBytesReceived = session.totalBytesReceived;
     const sessionKey = session.sessionKey;
     try {
-      const assembledBuffer = fs22.readFileSync(tmpFilePath);
+      const assembledBuffer = fs24.readFileSync(tmpFilePath);
       this.destroySession(sessionKey);
       return {
         completed: true,
@@ -29003,15 +33709,15 @@ cmsRouter.get(["/hero", "/cms/hero", "/admin/hero", "/admin/cms/hero", "/cms/adm
   }
 });
 var resolveExistingBrandAssetUrl = (preferred, candidates) => {
-  const publicDir2 = path22.resolve(process.cwd(), "public");
+  const publicDir2 = path24.resolve(process.cwd(), "public");
   const toCheck = [preferred, ...candidates].filter((v) => Boolean(v && v.trim()));
   for (const url of toCheck) {
     if (!url.startsWith("/")) {
       return url;
     }
     const cleanRel = (url.split("?")[0] ?? url).replace(/^\/+/, "");
-    const fullPath = path22.resolve(publicDir2, cleanRel);
-    if (fs23.existsSync(fullPath)) {
+    const fullPath = path24.resolve(publicDir2, cleanRel);
+    if (fs25.existsSync(fullPath)) {
       return url;
     }
   }
@@ -29042,6 +33748,8 @@ cmsRouter.get(["/settings", "/cms/settings", "/admin/settings", "/admin/cms/sett
         codFee: full.codFee,
         currency: full.currency,
         maintenanceMode: full.maintenanceMode,
+        twinComboEnabled: full.twinComboEnabled !== false,
+        kidsComingSoon: Boolean(full.kidsComingSoon),
         supportEmail: full.supportEmail,
         supportPhone: full.supportPhone,
         gstNumber: full.gstNumber,
@@ -29158,7 +33866,7 @@ cmsRouter.post(["/v1/store/meta/event", "/store/meta/event"], async (req, res) =
     if (!validEvents.has(eventName)) {
       return res.status(400).json({ success: false, error: "Unsupported Meta event name." });
     }
-    const eventId = String(body.eventId || crypto18.randomUUID());
+    const eventId = String(body.eventId || crypto23.randomUUID());
     const ip = (req.ip || req.socket.remoteAddress || "").replace("::ffff:", "");
     const result = await dispatchMetaCapiEvent2({
       eventName,
@@ -29293,9 +34001,9 @@ cmsRouter.put(["/admin/settings", "/settings", "/cms/settings", "/admin/cms/sett
   }
 });
 function buildUniqueAssetFilename(rawFilename, extension) {
-  const baseName = rawFilename ? path22.basename(rawFilename, path22.extname(rawFilename)) : "cms";
+  const baseName = rawFilename ? path24.basename(rawFilename, path24.extname(rawFilename)) : "cms";
   const safePrefix = baseName.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 20) || "cms";
-  return `cms-${safePrefix}-${Date.now()}-${crypto18.randomBytes(12).toString("hex")}.${extension}`;
+  return `cms-${safePrefix}-${Date.now()}-${crypto23.randomBytes(12).toString("hex")}.${extension}`;
 }
 cmsRouter.post(["/upload-asset", "/cms/upload-asset", "/admin/upload-asset", "/admin/cms/upload-asset"], requireAdminAuth(), async (req, res) => {
   try {
@@ -29395,7 +34103,7 @@ cmsRouter.post(
       const maxUploadBytes = getConfiguredMaxUploadBytes();
       const chunkBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || "");
       if (chunkIndex === 0) {
-        const extFromName = path22.extname(rawFilename).toLowerCase().replace(".", "");
+        const extFromName = path24.extname(rawFilename).toLowerCase().replace(".", "");
         const allowedExts = /* @__PURE__ */ new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "avif"]);
         let ext = allowedExts.has(extFromName) ? extFromName === "jpeg" ? "jpg" : extFromName : "";
         if (!ext) {
@@ -29591,506 +34299,9 @@ import { Router as Router5 } from "express";
 
 // server/services/earlyAccessService.ts
 init_prisma();
-import crypto21 from "crypto";
-
-// server/services/notifications/resendEmailService.ts
-init_prisma();
-import crypto19 from "crypto";
-function getEmailProviderStatus() {
-  const provider = String(process.env.EMAIL_PROVIDER || "resend").trim().toLowerCase();
-  const apiKey = String(process.env.RESEND_API_KEY || "").trim();
-  const fromAddr = String(process.env.EMAIL_FROM_ADDRESS || "").trim();
-  const webhookSecret = String(process.env.EMAIL_WEBHOOK_SECRET || "").trim();
-  const missingVars = [];
-  if (provider !== "resend") missingVars.push('EMAIL_PROVIDER (must be "resend")');
-  if (!apiKey) missingVars.push("RESEND_API_KEY");
-  if (!fromAddr) missingVars.push("EMAIL_FROM_ADDRESS");
-  return {
-    provider,
-    configured: provider === "resend" && Boolean(apiKey) && Boolean(fromAddr),
-    fromAddressConfigured: Boolean(fromAddr),
-    webhookSecretConfigured: Boolean(webhookSecret),
-    missingVars
-  };
-}
-function buildEarlyAccessEmailTemplates(params) {
-  const appUrl = (params.appUrl || "https://toriwear.com").replace(/\/+$/, "");
-  const unsubscribeUrl = params.unsubscribeUrl;
-  const safeUnsubscribeHtml = unsubscribeUrl.replace(/"/g, "&quot;");
-  const couponSectionHtml = params.couponActive && params.couponCode ? `<div style="margin:24px 0;padding:16px 20px;border:1px dashed #ef4444;border-radius:12px;background:#160b0e;text-align:center;">
-          <div style="font-size:11px;letter-spacing:2px;color:#fca5a5;text-transform:uppercase;font-weight:700;">Early Access Benefit Code</div>
-          <div style="margin-top:8px;font-size:24px;letter-spacing:4px;font-weight:900;color:#ffffff;font-family:monospace;">${params.couponCode}</div>
-          <div style="margin-top:6px;font-size:12px;color:#d4d4d8;">Subject to active store eligibility, minimum order rules, and per-user limits at checkout.</div>
-        </div>` : "";
-  const couponSectionText = params.couponActive && params.couponCode ? `
-Early Access Code: ${params.couponCode} (subject to active eligibility, minimum order, and per-user limits at checkout)
-` : "";
-  if (params.type === "CONFIRMATION") {
-    const subject2 = params.subject || "You\u2019re on the TORIWEAR Priority Access List";
-    const html2 = `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background:#07070b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07070b;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" style="max-width:560px;background:#111118;border:1px solid #27272a;border-radius:16px;padding:32px;">
-          <tr>
-            <td>
-              <div style="font-size:11px;letter-spacing:3px;color:#ef4444;font-weight:700;text-transform:uppercase;">TORIWEAR PRIORITY ACCESS</div>
-              <h1 style="margin:12px 0 8px;font-size:26px;line-height:1.2;color:#ffffff;font-weight:800;">YOUR SPOT IN THE VAULT IS CONFIRMED.</h1>
-              <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#a1a1aa;">
-                You\u2019ve been registered for the upcoming 240 GSM heavyweight anime streetwear drop. We will message you only for the drop unlock and any priority access notices you consented to receive.
-              </p>
-              ${couponSectionHtml}
-              <div style="margin:24px 0;">
-                <a href="${appUrl}" style="display:inline-block;padding:12px 24px;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;border-radius:10px;letter-spacing:1px;text-transform:uppercase;">Visit TORIWEAR</a>
-              </div>
-              <hr style="border:none;border-top:1px solid #27272a;margin:24px 0;" />
-              <p style="margin:0;font-size:11px;line-height:1.6;color:#71717a;">
-                You received this confirmation because you subscribed on TORIWEAR.<br/>
-                Don\u2019t want email drop alerts? <a href="${safeUnsubscribeHtml}" style="color:#a1a1aa;text-decoration:underline;">Unsubscribe from email alerts</a>.
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
-    const text2 = `TORIWEAR PRIORITY ACCESS \u2014 CONFIRMED
-
-You\u2019re registered for our upcoming 240 GSM heavyweight anime streetwear drop.
-${couponSectionText}
-Visit TORIWEAR: ${appUrl}
-
-Unsubscribe from email alerts anytime: ${unsubscribeUrl}`;
-    return { subject: subject2, html: html2, text: text2 };
-  }
-  const subject = params.subject || "THE TORIWEAR VAULT IS NOW LIVE";
-  const headline = params.headline || "THE VAULT HAS UNLOCKED.";
-  const bodyCopy = params.bodyText || "Our new 240 GSM combed cotton anime streetwear drop is now live. Priority access members get first pick before sizes sell out.";
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background:#07070b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#07070b;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" style="max-width:560px;background:#111118;border:1px solid #27272a;border-radius:16px;padding:32px;">
-          <tr>
-            <td>
-              <div style="font-size:11px;letter-spacing:3px;color:#ef4444;font-weight:700;text-transform:uppercase;">TORIWEAR DROP ALERT</div>
-              <h1 style="margin:12px 0 8px;font-size:26px;line-height:1.2;color:#ffffff;font-weight:800;">${headline.replace(/</g, "&lt;")}</h1>
-              <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#d4d4d8;">
-                ${bodyCopy.replace(/</g, "&lt;").replace(/\n/g, "<br/>")}
-              </p>
-              ${couponSectionHtml}
-              <div style="margin:24px 0;">
-                <a href="${appUrl}" style="display:inline-block;padding:12px 24px;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;border-radius:10px;letter-spacing:1px;text-transform:uppercase;">Shop The Drop Now</a>
-              </div>
-              <hr style="border:none;border-top:1px solid #27272a;margin:24px 0;" />
-              <p style="margin:0;font-size:11px;line-height:1.6;color:#71717a;">
-                You received this launch notification because you opted in to TORIWEAR Early Access alerts.<br/>
-                <a href="${safeUnsubscribeHtml}" style="color:#a1a1aa;text-decoration:underline;">Unsubscribe instantly</a>.
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
-  const text = `${headline}
-
-${bodyCopy}
-${couponSectionText}
-Shop now: ${appUrl}
-
-Unsubscribe instantly: ${unsubscribeUrl}`;
-  return { subject, html, text };
-}
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-async function sendResendEmail(input) {
-  const status = getEmailProviderStatus();
-  const prisma2 = getPrismaClient();
-  if (!status.configured) {
-    const errorMsg = `Resend email provider is not configured (missing: ${status.missingVars.join(", ")}).`;
-    if (input.deliveryId && prisma2?.notificationDelivery) {
-      await prisma2.notificationDelivery.update({
-        where: { id: input.deliveryId },
-        data: {
-          status: "FAILED",
-          attemptCount: { increment: 1 },
-          lastAttemptAt: /* @__PURE__ */ new Date(),
-          failureReason: errorMsg
-        }
-      }).catch(() => {
-      });
-    }
-    return { success: false, error: errorMsg, configMissing: true, attempts: 0 };
-  }
-  const apiKey = String(process.env.RESEND_API_KEY).trim();
-  const fromAddress = String(process.env.EMAIL_FROM_ADDRESS).trim();
-  const replyTo = String(process.env.EMAIL_REPLY_TO || "").trim() || void 0;
-  const maxAttempts = 3;
-  const baseDelay = typeof input.retryDelayMs === "number" ? input.retryDelayMs : 300;
-  let attempts = 0;
-  let lastError = "Email delivery failed";
-  let lastRaw = void 0;
-  for (let i = 0; i < maxAttempts; i++) {
-    attempts += 1;
-    if (input.deliveryId && prisma2?.notificationDelivery) {
-      await prisma2.notificationDelivery.update({
-        where: { id: input.deliveryId },
-        data: {
-          status: "SENDING",
-          attemptCount: { increment: 1 },
-          lastAttemptAt: /* @__PURE__ */ new Date()
-        }
-      }).catch(() => {
-      });
-    }
-    try {
-      const payload = {
-        from: fromAddress,
-        to: [input.to],
-        subject: input.subject,
-        html: input.html,
-        text: input.text,
-        headers: {
-          "List-Unsubscribe": `<${input.unsubscribeUrl}>`,
-          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-          "X-Entity-Ref-ID": input.idempotencyKey
-        }
-      };
-      if (replyTo) payload.reply_to = replyTo;
-      if (input.tags && input.tags.length > 0) payload.tags = input.tags;
-      const resp = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "Idempotency-Key": input.idempotencyKey
-        },
-        body: JSON.stringify(payload)
-      });
-      const rawText = await resp.text();
-      let parsed = rawText;
-      try {
-        parsed = rawText ? JSON.parse(rawText) : {};
-      } catch {
-      }
-      lastRaw = parsed;
-      if (resp.ok && parsed?.id) {
-        if (input.deliveryId && prisma2?.notificationDelivery) {
-          await prisma2.notificationDelivery.update({
-            where: { id: input.deliveryId },
-            data: {
-              status: "SENT",
-              providerMessageId: String(parsed.id),
-              sentAt: /* @__PURE__ */ new Date(),
-              failureReason: null,
-              providerResponseJson: JSON.stringify({ id: parsed.id, status: resp.status })
-            }
-          }).catch(() => {
-          });
-        }
-        return {
-          success: true,
-          providerMessageId: String(parsed.id),
-          attempts,
-          rawResponse: parsed
-        };
-      }
-      lastError = parsed?.message || parsed?.error?.message || `Resend API returned HTTP ${resp.status}`;
-      const retryable = resp.status === 429 || resp.status >= 500;
-      if (!retryable || i === maxAttempts - 1) {
-        break;
-      }
-      if (baseDelay > 0) {
-        await sleep(baseDelay * Math.pow(2, i));
-      }
-    } catch (err) {
-      lastError = err?.message || "Network error calling Resend API";
-      if (i === maxAttempts - 1) break;
-      if (baseDelay > 0) {
-        await sleep(baseDelay * Math.pow(2, i));
-      }
-    }
-  }
-  if (input.deliveryId && prisma2?.notificationDelivery) {
-    await prisma2.notificationDelivery.update({
-      where: { id: input.deliveryId },
-      data: {
-        status: "FAILED",
-        failureReason: lastError,
-        providerResponseJson: lastRaw !== void 0 ? JSON.stringify(lastRaw).slice(0, 2e3) : void 0
-      }
-    }).catch(() => {
-    });
-  }
-  return {
-    success: false,
-    error: lastError,
-    attempts,
-    rawResponse: lastRaw
-  };
-}
-function verifyResendWebhookSignature(params) {
-  const secret = String(params.secret || "").trim();
-  if (!secret) {
-    return { valid: false, reason: "EMAIL_WEBHOOK_SECRET is not configured." };
-  }
-  const getHeader = (name) => {
-    const val = params.headers[name] ?? params.headers[name.toLowerCase()];
-    return Array.isArray(val) ? String(val[0] || "") : String(val || "");
-  };
-  const svixId = getHeader("svix-id").trim();
-  const svixTimestamp = getHeader("svix-timestamp").trim();
-  const svixSignature = getHeader("svix-signature").trim();
-  if (!svixId || !svixTimestamp || !svixSignature) {
-    return { valid: false, reason: "Missing required Svix webhook headers." };
-  }
-  const tsNum = Number(svixTimestamp);
-  const tolerance = params.toleranceSeconds ?? 300;
-  if (!Number.isFinite(tsNum) || Math.abs(Math.floor(Date.now() / 1e3) - tsNum) > tolerance) {
-    return { valid: false, reason: "Webhook timestamp outside allowed tolerance window." };
-  }
-  const keyBytes = secret.startsWith("whsec_") ? Buffer.from(secret.slice(6), "base64") : Buffer.from(secret, "utf8");
-  const signedContent = `${svixId}.${svixTimestamp}.${params.rawBody}`;
-  const expectedSig = crypto19.createHmac("sha256", keyBytes).update(signedContent).digest("base64");
-  const signatures = svixSignature.split(/\s+/).map((part) => {
-    const idx = part.indexOf(",");
-    return idx !== -1 ? { version: part.slice(0, idx), sig: part.slice(idx + 1) } : null;
-  }).filter((entry) => Boolean(entry && entry.version === "v1"));
-  const expectedBuf = Buffer.from(expectedSig, "utf8");
-  for (const entry of signatures) {
-    const providedBuf = Buffer.from(entry.sig, "utf8");
-    if (providedBuf.length === expectedBuf.length && crypto19.timingSafeEqual(providedBuf, expectedBuf)) {
-      return { valid: true };
-    }
-  }
-  return { valid: false, reason: "Invalid webhook HMAC signature." };
-}
-
-// server/services/notifications/whatsappCloudService.ts
-init_prisma();
-import crypto20 from "crypto";
-function getWhatsAppProviderStatus() {
-  const accessToken = String(process.env.WHATSAPP_ACCESS_TOKEN || "").trim();
-  const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || "").trim();
-  const defaultTemplateName = String(process.env.WHATSAPP_TEMPLATE_NAME || "").trim();
-  const defaultTemplateLang = String(process.env.WHATSAPP_TEMPLATE_LANG || "en").trim() || "en";
-  const verifyToken = String(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || "").trim();
-  const appSecret = String(process.env.WHATSAPP_APP_SECRET || "").trim();
-  const missingVars = [];
-  if (!accessToken) missingVars.push("WHATSAPP_ACCESS_TOKEN");
-  if (!phoneNumberId) missingVars.push("WHATSAPP_PHONE_NUMBER_ID");
-  return {
-    configured: Boolean(accessToken) && Boolean(phoneNumberId),
-    templateConfigured: Boolean(defaultTemplateName),
-    webhookVerifyConfigured: Boolean(verifyToken),
-    appSecretConfigured: Boolean(appSecret),
-    defaultTemplateName,
-    defaultTemplateLang,
-    missingVars
-  };
-}
-function sleep2(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-async function sendWhatsAppTemplateMessage(input) {
-  const status = getWhatsAppProviderStatus();
-  const prisma2 = getPrismaClient();
-  if (!status.configured) {
-    const errorMsg = `Meta WhatsApp Cloud API is not configured (missing: ${status.missingVars.join(", ")}).`;
-    if (input.deliveryId && prisma2?.notificationDelivery) {
-      await prisma2.notificationDelivery.update({
-        where: { id: input.deliveryId },
-        data: {
-          status: "FAILED",
-          attemptCount: { increment: 1 },
-          lastAttemptAt: /* @__PURE__ */ new Date(),
-          failureReason: errorMsg
-        }
-      }).catch(() => {
-      });
-    }
-    return { success: false, error: errorMsg, configMissing: true, attempts: 0 };
-  }
-  const templateName = String(input.templateName || status.defaultTemplateName || "").trim();
-  const templateLang = String(input.templateLang || status.defaultTemplateLang || "en").trim() || "en";
-  if (!templateName) {
-    const errorMsg = "WhatsApp approved template name is required (WHATSAPP_TEMPLATE_NAME or campaign template).";
-    if (input.deliveryId && prisma2?.notificationDelivery) {
-      await prisma2.notificationDelivery.update({
-        where: { id: input.deliveryId },
-        data: {
-          status: "FAILED",
-          attemptCount: { increment: 1 },
-          lastAttemptAt: /* @__PURE__ */ new Date(),
-          failureReason: errorMsg
-        }
-      }).catch(() => {
-      });
-    }
-    return { success: false, error: errorMsg, configMissing: true, attempts: 0 };
-  }
-  const accessToken = String(process.env.WHATSAPP_ACCESS_TOKEN).trim();
-  const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID).trim();
-  const recipientDigits = String(input.toE164 || "").replace(/[^\d]/g, "");
-  if (!recipientDigits || recipientDigits.length < 7) {
-    return {
-      success: false,
-      error: "Invalid E.164 WhatsApp recipient number.",
-      attempts: 0
-    };
-  }
-  const components = [];
-  if (Array.isArray(input.bodyParameters) && input.bodyParameters.length > 0) {
-    components.push({
-      type: "body",
-      parameters: input.bodyParameters.map((val) => ({
-        type: "text",
-        text: String(val)
-      }))
-    });
-  }
-  if (input.buttonUrlSuffix) {
-    components.push({
-      type: "button",
-      sub_type: "url",
-      index: "0",
-      parameters: [{ type: "text", text: String(input.buttonUrlSuffix) }]
-    });
-  }
-  const payload = {
-    messaging_product: "whatsapp",
-    recipient_type: "individual",
-    to: recipientDigits,
-    type: "template",
-    template: {
-      name: templateName,
-      language: { code: templateLang },
-      ...components.length > 0 ? { components } : {}
-    }
-  };
-  const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`;
-  const maxAttempts = 3;
-  const baseDelay = typeof input.retryDelayMs === "number" ? input.retryDelayMs : 300;
-  let attempts = 0;
-  let lastError = "WhatsApp Cloud API delivery failed";
-  let lastRaw = void 0;
-  for (let i = 0; i < maxAttempts; i++) {
-    attempts += 1;
-    if (input.deliveryId && prisma2?.notificationDelivery) {
-      await prisma2.notificationDelivery.update({
-        where: { id: input.deliveryId },
-        data: {
-          status: "SENDING",
-          attemptCount: { increment: 1 },
-          lastAttemptAt: /* @__PURE__ */ new Date()
-        }
-      }).catch(() => {
-      });
-    }
-    try {
-      const resp = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(payload)
-      });
-      const rawText = await resp.text();
-      let parsed = rawText;
-      try {
-        parsed = rawText ? JSON.parse(rawText) : {};
-      } catch {
-      }
-      lastRaw = parsed;
-      const msgId = parsed?.messages?.[0]?.id;
-      if (resp.ok && msgId) {
-        if (input.deliveryId && prisma2?.notificationDelivery) {
-          await prisma2.notificationDelivery.update({
-            where: { id: input.deliveryId },
-            data: {
-              status: "SENT",
-              providerMessageId: String(msgId),
-              sentAt: /* @__PURE__ */ new Date(),
-              failureReason: null,
-              providerResponseJson: JSON.stringify({ id: msgId, status: resp.status })
-            }
-          }).catch(() => {
-          });
-        }
-        return {
-          success: true,
-          providerMessageId: String(msgId),
-          attempts,
-          rawResponse: parsed
-        };
-      }
-      lastError = parsed?.error?.error_user_msg || parsed?.error?.message || `Meta Graph API returned HTTP ${resp.status}`;
-      const retryable = resp.status === 429 || resp.status >= 500;
-      if (!retryable || i === maxAttempts - 1) {
-        break;
-      }
-      if (baseDelay > 0) {
-        await sleep2(baseDelay * Math.pow(2, i));
-      }
-    } catch (err) {
-      lastError = err?.message || "Network error calling Meta Graph API";
-      if (i === maxAttempts - 1) break;
-      if (baseDelay > 0) {
-        await sleep2(baseDelay * Math.pow(2, i));
-      }
-    }
-  }
-  if (input.deliveryId && prisma2?.notificationDelivery) {
-    await prisma2.notificationDelivery.update({
-      where: { id: input.deliveryId },
-      data: {
-        status: "FAILED",
-        failureReason: lastError,
-        providerResponseJson: lastRaw !== void 0 ? JSON.stringify(lastRaw).slice(0, 2e3) : void 0
-      }
-    }).catch(() => {
-    });
-  }
-  return {
-    success: false,
-    error: lastError,
-    attempts,
-    rawResponse: lastRaw
-  };
-}
-function verifyMetaWebhookSignature(params) {
-  const appSecret = String(params.appSecret || "").trim();
-  if (!appSecret) {
-    return { valid: false, reason: "WHATSAPP_APP_SECRET is not configured." };
-  }
-  const header = String(params.signatureHeader || "").trim();
-  if (!header.startsWith("sha256=")) {
-    return { valid: false, reason: "Missing or invalid X-Hub-Signature-256 header." };
-  }
-  const providedHex = header.slice(7).trim();
-  const expectedHex = crypto20.createHmac("sha256", appSecret).update(params.rawBody, "utf8").digest("hex");
-  const providedBuf = Buffer.from(providedHex, "hex");
-  const expectedBuf = Buffer.from(expectedHex, "hex");
-  if (providedBuf.length === 0 || providedBuf.length !== expectedBuf.length || !crypto20.timingSafeEqual(providedBuf, expectedBuf)) {
-    return { valid: false, reason: "WhatsApp webhook HMAC signature verification failed." };
-  }
-  return { valid: true };
-}
-
-// server/services/earlyAccessService.ts
+import crypto24 from "crypto";
+init_resendEmailService();
+init_whatsappCloudService();
 var DatabaseUnavailableError = class extends Error {
   constructor(message = "Early Access registration database is temporarily unavailable. Please try again later.") {
     super(message);
@@ -30134,14 +34345,14 @@ function normalizeE164Phone(raw) {
   }
   return cleaned;
 }
-function maskEmail(email) {
+function maskEmail3(email) {
   if (!email) return null;
   const [local, domain] = email.split("@");
   if (!local || !domain) return "***";
   const visible = local.slice(0, Math.min(2, local.length));
   return `${visible}***@${domain}`;
 }
-function maskPhone(phone) {
+function maskPhone3(phone) {
   if (!phone) return null;
   if (phone.length <= 6) return "***";
   const prefix = phone.slice(0, Math.min(3, phone.length - 4));
@@ -30160,19 +34371,19 @@ function getUnsubscribeSecret() {
   return "toriwear-dev-unsubscribe-secret-local-only";
 }
 function hashUnsubscribeToken(token) {
-  return crypto21.createHash("sha256").update(token).digest("hex");
+  return crypto24.createHash("sha256").update(token).digest("hex");
 }
 function createSignedUnsubscribeToken(subscriberId) {
   const secret = getUnsubscribeSecret();
   const payload = Buffer.from(
     JSON.stringify({
       sid: subscriberId,
-      nonce: crypto21.randomBytes(12).toString("hex"),
+      nonce: crypto24.randomBytes(12).toString("hex"),
       iat: Date.now()
     }),
     "utf8"
   ).toString("base64url");
-  const sig = crypto21.createHmac("sha256", secret).update(payload).digest("hex");
+  const sig = crypto24.createHmac("sha256", secret).update(payload).digest("hex");
   const token = `${payload}.${sig}`;
   return {
     token,
@@ -30187,10 +34398,10 @@ function verifySignedUnsubscribeToken(token) {
   const sig = clean.slice(dotIdx + 1);
   try {
     const secret = getUnsubscribeSecret();
-    const expectedSig = crypto21.createHmac("sha256", secret).update(payload).digest("hex");
+    const expectedSig = crypto24.createHmac("sha256", secret).update(payload).digest("hex");
     const a = Buffer.from(sig, "hex");
     const b = Buffer.from(expectedSig, "hex");
-    if (a.length === 0 || a.length !== b.length || !crypto21.timingSafeEqual(a, b)) {
+    if (a.length === 0 || a.length !== b.length || !crypto24.timingSafeEqual(a, b)) {
       return { valid: false };
     }
     const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
@@ -30227,8 +34438,8 @@ async function assertDatabaseReady() {
 function toPublicSummary(record) {
   return {
     id: record.id,
-    emailMask: maskEmail(record.email),
-    whatsappMask: maskPhone(record.whatsappNumber),
+    emailMask: maskEmail3(record.email),
+    whatsappMask: maskPhone3(record.whatsappNumber),
     preferredChannel: record.preferredChannel,
     emailConsent: Boolean(record.emailConsent),
     emailConsentAt: record.emailConsentAt ? new Date(record.emailConsentAt).toISOString() : null,
@@ -30314,7 +34525,7 @@ async function registerSubscriber(input) {
       saved = existing;
     }
   } else {
-    const newId = `eas_${crypto21.randomBytes(10).toString("hex")}`;
+    const newId = `eas_${crypto24.randomBytes(10).toString("hex")}`;
     const generated = createSignedUnsubscribeToken(newId);
     unsubscribeTokenRaw = generated.token;
     saved = await prisma2.earlyAccessSubscriber.create({
@@ -30337,7 +34548,7 @@ async function registerSubscriber(input) {
     });
   }
   console.info(
-    `[EARLY-ACCESS] ${duplicate ? updated ? "Updated existing" : "Duplicate" : "New"} registration (${saved.id}) channel=${saved.preferredChannel} email=${maskEmail(saved.email) || "none"} wa=${maskPhone(saved.whatsappNumber) || "none"}`
+    `[EARLY-ACCESS] ${duplicate ? updated ? "Updated existing" : "Duplicate" : "New"} registration (${saved.id}) channel=${saved.preferredChannel} email=${maskEmail3(saved.email) || "none"} wa=${maskPhone3(saved.whatsappNumber) || "none"}`
   );
   const confirmationDeliveries = [];
   const shouldConfirmEmail = !input.skipAutoConfirmation && saved.email && saved.emailConsent && unsubscribeTokenRaw && (!duplicate || updated && email && !existingByEmail?.emailConsent);
@@ -30354,12 +34565,12 @@ async function registerSubscriber(input) {
     const idemKey = `confirm-email:${saved.id}:${Math.floor(now.getTime() / 1e3)}`;
     const delivery = await prisma2.notificationDelivery.create({
       data: {
-        id: `del_${crypto21.randomBytes(10).toString("hex")}`,
+        id: `del_${crypto24.randomBytes(10).toString("hex")}`,
         subscriberId: saved.id,
         campaignId: null,
         eventType: "REGISTRATION_CONFIRMATION",
         channel: "EMAIL",
-        recipientMask: maskEmail(saved.email) || "***",
+        recipientMask: maskEmail3(saved.email) || "***",
         providerName: "resend",
         idempotencyKey: idemKey,
         status: "QUEUED"
@@ -30387,12 +34598,12 @@ async function registerSubscriber(input) {
       const idemKey = `confirm-wa:${saved.id}:${Math.floor(now.getTime() / 1e3)}`;
       const delivery = await prisma2.notificationDelivery.create({
         data: {
-          id: `del_${crypto21.randomBytes(10).toString("hex")}`,
+          id: `del_${crypto24.randomBytes(10).toString("hex")}`,
           subscriberId: saved.id,
           campaignId: null,
           eventType: "REGISTRATION_CONFIRMATION",
           channel: "WHATSAPP",
-          recipientMask: maskPhone(saved.whatsappNumber) || "***",
+          recipientMask: maskPhone3(saved.whatsappNumber) || "***",
           providerName: "meta_whatsapp_cloud",
           idempotencyKey: idemKey,
           status: "QUEUED"
@@ -30634,7 +34845,9 @@ async function exportSubscribersCsvAdmin(params) {
 }
 
 // server/services/notifications/campaignOrchestrator.ts
-import crypto22 from "crypto";
+import crypto25 from "crypto";
+init_resendEmailService();
+init_whatsappCloudService();
 async function createDraftCampaign(input, actorUserId) {
   const prisma2 = await assertDatabaseReady();
   const name = String(input.name || "").trim();
@@ -30648,7 +34861,7 @@ async function createDraftCampaign(input, actorUserId) {
   const tmplName = String(input.whatsappTemplateName || process.env.WHATSAPP_TEMPLATE_NAME || "").trim() || null;
   const campaign = await prisma2.notificationCampaign.create({
     data: {
-      id: `camp_${crypto22.randomBytes(8).toString("hex")}`,
+      id: `camp_${crypto25.randomBytes(8).toString("hex")}`,
       name,
       campaignType: String(input.campaignType || "LAUNCH_ANNOUNCEMENT").trim(),
       subject: input.subject ? String(input.subject).trim() : null,
@@ -30732,7 +34945,7 @@ async function sendTestCampaignNotification(params) {
       html,
       text: campaign.emailText || generatedTmpl.text,
       unsubscribeUrl: unsubUrl,
-      idempotencyKey: `test:${campaign.id}:email:${crypto22.randomBytes(6).toString("hex")}`,
+      idempotencyKey: `test:${campaign.id}:email:${crypto25.randomBytes(6).toString("hex")}`,
       tags: [{ name: "test_mode", value: "true" }]
     });
     results.email = {
@@ -30938,12 +35151,12 @@ async function confirmAndDispatchCampaign(params) {
       if (!existingDel) {
         const del = await prisma2.notificationDelivery.create({
           data: {
-            id: `del_${crypto22.randomBytes(10).toString("hex")}`,
+            id: `del_${crypto25.randomBytes(10).toString("hex")}`,
             subscriberId: sub.id,
             campaignId: campaign.id,
             eventType: campaign.campaignType || "LAUNCH_ANNOUNCEMENT",
             channel: "EMAIL",
-            recipientMask: maskEmail(sub.email) || "***",
+            recipientMask: maskEmail3(sub.email) || "***",
             providerName: "resend",
             idempotencyKey: idemKey,
             status: "QUEUED"
@@ -30960,12 +35173,12 @@ async function confirmAndDispatchCampaign(params) {
       if (!existingDel) {
         const del = await prisma2.notificationDelivery.create({
           data: {
-            id: `del_${crypto22.randomBytes(10).toString("hex")}`,
+            id: `del_${crypto25.randomBytes(10).toString("hex")}`,
             subscriberId: sub.id,
             campaignId: campaign.id,
             eventType: campaign.campaignType || "LAUNCH_ANNOUNCEMENT",
             channel: "WHATSAPP",
-            recipientMask: maskPhone(sub.whatsappNumber) || "***",
+            recipientMask: maskPhone3(sub.whatsappNumber) || "***",
             providerName: "meta_whatsapp_cloud",
             idempotencyKey: idemKey,
             status: "QUEUED"
@@ -31113,6 +35326,17 @@ async function applyMonotonicDeliveryUpdate(params) {
   if (delivery.campaignId) {
     await refreshCampaignCounters(params.prisma, delivery.campaignId);
   }
+  if (delivery.subscriptionId) {
+    const { backInStockRepository: backInStockRepository2 } = await Promise.resolve().then(() => (init_backInStockRepository(), backInStockRepository_exports));
+    const channel = delivery.channel === "WHATSAPP" ? "WHATSAPP" : "EMAIL";
+    await backInStockRepository2.syncWebhookDeliveryStatusToSubscription(
+      String(delivery.subscriptionId),
+      channel,
+      params.targetStatus,
+      params.failureReason
+    ).catch(() => {
+    });
+  }
   return true;
 }
 async function handleResendWebhook(params) {
@@ -31244,7 +35468,30 @@ async function handleWhatsAppWebhook(params) {
             }
           });
           optOutCount += 1;
-          console.info(`[WHATSAPP-WEBHOOK] Revoked WhatsApp consent for ${maskPhone(e164)} via "${textBody}"`);
+          console.info(`[WHATSAPP-WEBHOOK] Revoked WhatsApp consent for ${maskPhone3(e164)} via "${textBody}"`);
+        }
+        let revokedOther = false;
+        if (prisma2?.order?.updateMany) {
+          const ordRevoke = await prisma2.order.updateMany({
+            where: { whatsappNumber: e164, whatsappOptIn: true },
+            data: { whatsappOptIn: false }
+          }).catch(() => null);
+          if (ordRevoke && Number(ordRevoke.count || 0) > 0) {
+            revokedOther = true;
+            console.info(`[WHATSAPP-WEBHOOK] Revoked order WhatsApp updates for ${maskPhone3(e164)} via "${textBody}"`);
+          }
+        }
+        try {
+          const { backInStockRepository: backInStockRepository2 } = await Promise.resolve().then(() => (init_backInStockRepository(), backInStockRepository_exports));
+          const bisRevoked = await backInStockRepository2.revokeWhatsAppConsentByPhone(e164);
+          if (bisRevoked > 0) {
+            revokedOther = true;
+            console.info(`[WHATSAPP-WEBHOOK] Revoked ${bisRevoked} back-in-stock WhatsApp alert(s) for ${maskPhone3(e164)} via "${textBody}"`);
+          }
+        } catch {
+        }
+        if (!subscriber && revokedOther) {
+          optOutCount += 1;
         }
       }
     }
@@ -31256,6 +35503,8 @@ async function handleWhatsAppWebhook(params) {
 }
 
 // server/routes/earlyAccessRouter.ts
+init_resendEmailService();
+init_whatsappCloudService();
 var earlyAccessRouter = Router5();
 function createIpRateLimiter(windowMs, maxRequests, keyPrefix) {
   const hits = /* @__PURE__ */ new Map();
@@ -31681,6 +35930,7 @@ earlyAccessRouter.get(
 
 // server.ts
 init_cmsRepository();
+init_productRepository();
 
 // server/realtimeSocket.ts
 import { WebSocketServer, WebSocket } from "ws";
@@ -31914,17 +36164,17 @@ init_prisma();
 
 // server/db/init-mysql.ts
 init_mysqlConfig();
-import fs24 from "fs";
-import path23 from "path";
+import fs26 from "fs";
+import path25 from "path";
 import mysql from "mysql2/promise";
 function resolveMigrationSqlPath(relativePath) {
   const candidates = [
-    path23.resolve(process.cwd(), relativePath),
-    path23.resolve(import.meta.dirname || process.cwd(), "..", relativePath),
-    path23.resolve(import.meta.dirname || process.cwd(), "../..", relativePath)
+    path25.resolve(process.cwd(), relativePath),
+    path25.resolve(import.meta.dirname || process.cwd(), "..", relativePath),
+    path25.resolve(import.meta.dirname || process.cwd(), "../..", relativePath)
   ];
   for (const candidate of candidates) {
-    if (fs24.existsSync(candidate)) {
+    if (fs26.existsSync(candidate)) {
       return candidate;
     }
   }
@@ -31971,7 +36221,7 @@ async function ensureMySqlSchemaInitialized() {
         console.warn("[MYSQL-INIT] Migration file prisma/migrations/0_init/migration.sql not found; skipping auto-DDL.");
         return false;
       }
-      const migrationSql = fs24.readFileSync(initMigrationPath, "utf8").trim();
+      const migrationSql = fs26.readFileSync(initMigrationPath, "utf8").trim();
       if (migrationSql) {
         if (existingCoreTables === 0) {
           console.log("[MYSQL-INIT] Empty MySQL database detected. Initializing TORIWEAR schema tables...");
@@ -31998,7 +36248,7 @@ async function ensureMySqlSchemaInitialized() {
     if (existingEaTables < 3 || !hasCouponCols || !hasUsageCols) {
       const additivePath = resolveMigrationSqlPath("prisma/migrations/20261117_early_access_notifications/migration.sql");
       if (additivePath) {
-        const additiveSql = fs24.readFileSync(additivePath, "utf8");
+        const additiveSql = fs26.readFileSync(additivePath, "utf8");
         console.log("[MYSQL-INIT] Applying additive Early Access & Coupon schema updates...");
         await applyStatementsIdempotently(connection, additiveSql);
         console.log("[MYSQL-INIT] Additive Early Access & Coupon schema verified.");
@@ -32019,7 +36269,7 @@ async function ensureMySqlSchemaInitialized() {
     if (existingRetTables < 3 || !hasCatCols || !hasProdCatCols) {
       const masterPath = resolveMigrationSqlPath("prisma/migrations/20261118_master_update/migration.sql");
       if (masterPath) {
-        const masterSql = fs24.readFileSync(masterPath, "utf8");
+        const masterSql = fs26.readFileSync(masterPath, "utf8");
         console.log("[MYSQL-INIT] Applying additive Master Update schema (Categories & Returns/Refunds)...");
         await applyStatementsIdempotently(connection, masterSql);
         console.log("[MYSQL-INIT] Additive Master Update schema verified.");
@@ -32032,6 +36282,61 @@ async function ensureMySqlSchemaInitialized() {
     if (imgUrlDataType && imgUrlDataType !== "longtext") {
       await connection.query("ALTER TABLE `product_images` MODIFY COLUMN `url` LONGTEXT NOT NULL");
       console.log("[MYSQL-INIT] Upgraded product_images.url column to LONGTEXT.");
+    }
+    const [ordWaColRows] = await connection.query(
+      "SELECT COUNT(*) AS colCount FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'whatsappOptIn'"
+    );
+    const hasOrdWaCols = Number(ordWaColRows?.[0]?.colCount || 0) >= 1;
+    const [delOrdColRows] = await connection.query(
+      "SELECT COUNT(*) AS colCount FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'notification_deliveries' AND column_name = 'orderId'"
+    );
+    const hasDelOrdCols = Number(delOrdColRows?.[0]?.colCount || 0) >= 1;
+    const [delSubNullRows] = await connection.query(
+      "SELECT IS_NULLABLE AS isNullable FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'notification_deliveries' AND column_name = 'subscriberId'"
+    );
+    const isSubNullable = String(delSubNullRows?.[0]?.isNullable || "").toUpperCase() === "YES";
+    if (!hasOrdWaCols || !hasDelOrdCols || !isSubNullable) {
+      const orderNotifPath = resolveMigrationSqlPath("prisma/migrations/20261122_order_transactional_notifications/migration.sql");
+      if (orderNotifPath) {
+        const orderNotifSql = fs26.readFileSync(orderNotifPath, "utf8");
+        console.log("[MYSQL-INIT] Applying additive Phase 2 Order Notifications schema updates...");
+        await applyStatementsIdempotently(connection, orderNotifSql);
+        console.log("[MYSQL-INIT] Additive Phase 2 Order Notifications schema verified.");
+      }
+    }
+    const [bisTablesRows] = await connection.query(
+      "SELECT COUNT(*) AS tableCount FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('back_in_stock_subscriptions', 'customer_notifications')"
+    );
+    const existingBisTables = Number(bisTablesRows?.[0]?.tableCount || 0);
+    const [delBisSubColRows] = await connection.query(
+      "SELECT COUNT(*) AS colCount FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'notification_deliveries' AND column_name = 'subscriptionId'"
+    );
+    const hasDelBisSubCol = Number(delBisSubColRows?.[0]?.colCount || 0) >= 1;
+    if (existingBisTables < 2 || !hasDelBisSubCol) {
+      const bisNotifPath = resolveMigrationSqlPath("prisma/migrations/20261123_back_in_stock_notifications/migration.sql");
+      if (bisNotifPath) {
+        const bisNotifSql = fs26.readFileSync(bisNotifPath, "utf8");
+        console.log("[MYSQL-INIT] Applying additive Phase 3 Back-in-Stock Notifications schema updates...");
+        await applyStatementsIdempotently(connection, bisNotifSql);
+        console.log("[MYSQL-INIT] Additive Phase 3 Back-in-Stock Notifications schema verified.");
+      }
+    }
+    const [customOrdColRows] = await connection.query(
+      "SELECT COUNT(*) AS colCount FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'isCustomOrder'"
+    );
+    const hasCustomOrdCol = Number(customOrdColRows?.[0]?.colCount || 0) >= 1;
+    const [customItemColRows] = await connection.query(
+      "SELECT COUNT(*) AS colCount FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'order_items' AND column_name = 'isCustomDesign'"
+    );
+    const hasCustomItemCol = Number(customItemColRows?.[0]?.colCount || 0) >= 1;
+    if (!hasCustomOrdCol || !hasCustomItemCol) {
+      const customPrintPath = resolveMigrationSqlPath("prisma/migrations/20261218_custom_png_print_orders/migration.sql");
+      if (customPrintPath) {
+        const customPrintSql = fs26.readFileSync(customPrintPath, "utf8");
+        console.log("[MYSQL-INIT] Applying additive Custom PNG Print Orders schema updates...");
+        await applyStatementsIdempotently(connection, customPrintSql);
+        console.log("[MYSQL-INIT] Additive Custom PNG Print Orders schema verified.");
+      }
     }
     return true;
   } catch (err) {
@@ -32179,22 +36484,22 @@ function requireStaffAuth(req, res, next) {
     next();
   });
 }
-var publicDir = path24.resolve(process.cwd(), "public");
-var assetsDir = path24.resolve(publicDir, "generated-assets");
-var brandAssetsDir = path24.resolve(publicDir, "assets");
-var modelsDir = path24.resolve(publicDir, "models");
-if (!fs25.existsSync(assetsDir)) {
-  fs25.mkdirSync(assetsDir, { recursive: true });
+var publicDir = path26.resolve(process.cwd(), "public");
+var assetsDir = path26.resolve(publicDir, "generated-assets");
+var brandAssetsDir = path26.resolve(publicDir, "assets");
+var modelsDir = path26.resolve(publicDir, "models");
+if (!fs27.existsSync(assetsDir)) {
+  fs27.mkdirSync(assetsDir, { recursive: true });
 }
-if (!fs25.existsSync(brandAssetsDir)) {
-  fs25.mkdirSync(brandAssetsDir, { recursive: true });
+if (!fs27.existsSync(brandAssetsDir)) {
+  fs27.mkdirSync(brandAssetsDir, { recursive: true });
 }
-if (!fs25.existsSync(modelsDir)) {
-  fs25.mkdirSync(modelsDir, { recursive: true });
+if (!fs27.existsSync(modelsDir)) {
+  fs27.mkdirSync(modelsDir, { recursive: true });
 }
 var blockSensitiveStaticFiles = (req, res, next) => {
   const cleanPath = (req.path || "").toLowerCase();
-  const base = path24.posix.basename(cleanPath);
+  const base = path26.posix.basename(cleanPath);
   if (base.startsWith(".") || cleanPath.endsWith(".json") || cleanPath.endsWith(".tmp") || cleanPath.endsWith(".bin") || cleanPath.includes(".tmp-chunk-")) {
     return res.status(404).json({ success: false, error: "Not found" });
   }
@@ -32223,20 +36528,20 @@ app.use("/models", express2.static(modelsDir, { maxAge: "7d" }));
 app.get(["/api/brand/logo-status", "/api/v1/brand/logo-status"], async (_req, res) => {
   try {
     const storeSettings = await cmsRepository.getStoreSettings();
-    const brandingDir = path24.join(brandAssetsDir, "branding");
+    const brandingDir = path26.join(brandAssetsDir, "branding");
     const resolveLogoPath = (baseName) => {
       const candidates = [
-        { url: `/assets/branding/${baseName}.svg`, filePath: path24.join(brandingDir, `${baseName}.svg`) },
-        { url: `/assets/${baseName}.svg`, filePath: path24.join(brandAssetsDir, `${baseName}.svg`) },
-        { url: `/assets/branding/${baseName}.png`, filePath: path24.join(brandingDir, `${baseName}.png`) },
-        { url: `/assets/${baseName}.png`, filePath: path24.join(brandAssetsDir, `${baseName}.png`) }
+        { url: `/assets/branding/${baseName}.svg`, filePath: path26.join(brandingDir, `${baseName}.svg`) },
+        { url: `/assets/${baseName}.svg`, filePath: path26.join(brandAssetsDir, `${baseName}.svg`) },
+        { url: `/assets/branding/${baseName}.png`, filePath: path26.join(brandingDir, `${baseName}.png`) },
+        { url: `/assets/${baseName}.png`, filePath: path26.join(brandAssetsDir, `${baseName}.png`) }
       ];
       for (const c of candidates) {
-        if (fs25.existsSync(c.filePath)) {
+        if (fs27.existsSync(c.filePath)) {
           return { exists: true, url: c.url, filePath: c.filePath };
         }
       }
-      return { exists: false, url: `/assets/${baseName}.png`, filePath: path24.join(brandAssetsDir, `${baseName}.png`) };
+      return { exists: false, url: `/assets/${baseName}.png`, filePath: path26.join(brandAssetsDir, `${baseName}.png`) };
     };
     const primary = resolveLogoPath("toriwear-official-logo");
     const secondary = resolveLogoPath("second-brand-logo");
@@ -32245,7 +36550,7 @@ app.get(["/api/brand/logo-status", "/api/v1/brand/logo-status"], async (_req, re
     let size = 0;
     let mtime = 0;
     if (primary.exists) {
-      const stat = fs25.statSync(primary.filePath);
+      const stat = fs27.statSync(primary.filePath);
       size = stat.size;
       mtime = Math.floor(stat.mtimeMs);
     }
@@ -32278,26 +36583,26 @@ app.post(["/api/brand/upload-logo", "/api/v1/brand/upload-logo"], requireStaffAu
     if (buffer.length === 0) {
       return res.status(400).json({ success: false, error: "Uploaded logo payload is empty." });
     }
-    const brandingDir = path24.join(brandAssetsDir, "branding");
-    if (!fs25.existsSync(brandingDir)) {
-      fs25.mkdirSync(brandingDir, { recursive: true });
+    const brandingDir = path26.join(brandAssetsDir, "branding");
+    if (!fs27.existsSync(brandingDir)) {
+      fs27.mkdirSync(brandingDir, { recursive: true });
     }
     const ext = isSvg ? "svg" : "png";
     const oppositeExt = isSvg ? "png" : "svg";
     const now = Date.now();
     const saveTargetFiles = (baseName) => {
-      const bPath = path24.join(brandingDir, `${baseName}.${ext}`);
-      const rPath = path24.join(brandAssetsDir, `${baseName}.${ext}`);
-      fs25.writeFileSync(bPath, buffer);
-      fs25.writeFileSync(rPath, buffer);
-      const oldB = path24.join(brandingDir, `${baseName}.${oppositeExt}`);
-      const oldR = path24.join(brandAssetsDir, `${baseName}.${oppositeExt}`);
-      if (fs25.existsSync(oldB)) fs25.unlinkSync(oldB);
-      if (fs25.existsSync(oldR)) fs25.unlinkSync(oldR);
+      const bPath = path26.join(brandingDir, `${baseName}.${ext}`);
+      const rPath = path26.join(brandAssetsDir, `${baseName}.${ext}`);
+      fs27.writeFileSync(bPath, buffer);
+      fs27.writeFileSync(rPath, buffer);
+      const oldB = path26.join(brandingDir, `${baseName}.${oppositeExt}`);
+      const oldR = path26.join(brandAssetsDir, `${baseName}.${oppositeExt}`);
+      if (fs27.existsSync(oldB)) fs27.unlinkSync(oldB);
+      if (fs27.existsSync(oldR)) fs27.unlinkSync(oldR);
       return `/assets/branding/${baseName}.${ext}`;
     };
     const currentSettings = await cmsRepository.getStoreSettings();
-    const defaultSecondaryFallback = fs25.existsSync(path24.join(brandingDir, "second-brand-logo.png")) ? "/assets/branding/second-brand-logo.png" : "/assets/second-brand-logo.png";
+    const defaultSecondaryFallback = fs27.existsSync(path26.join(brandingDir, "second-brand-logo.png")) ? "/assets/branding/second-brand-logo.png" : "/assets/second-brand-logo.png";
     let nextPrimaryUrl = currentSettings.logoUrl || "/assets/branding/toriwear-official-logo.png";
     let nextSecondaryUrl = currentSettings.secondaryLogoUrl || defaultSecondaryFallback;
     if (target === "secondary") {
@@ -32380,8 +36685,8 @@ app.post("/api/ai/image/test", requireStaffAuth, aiRateLimiter, async (_req, res
       imageSize: "1K"
     });
     const filename = `test-symbol-${Date.now()}.png`;
-    const filePath = path24.join(assetsDir, filename);
-    fs25.writeFileSync(filePath, Buffer.from(result.data, "base64"));
+    const filePath = path26.join(assetsDir, filename);
+    fs27.writeFileSync(filePath, Buffer.from(result.data, "base64"));
     const imageUrl = `/generated-assets/${filename}`;
     const durationMs = Date.now() - startTime;
     telemetryLogs.unshift({
@@ -32495,8 +36800,8 @@ app.post("/api/ai/design/generate", requireStaffAuth, aiRateLimiter, async (req,
       imageMimeType = result.mimeType;
       const assetId = `tori-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       const filename = `${assetId}.png`;
-      const filePath = path24.join(assetsDir, filename);
-      fs25.writeFileSync(filePath, Buffer.from(result.data, "base64"));
+      const filePath = path26.join(assetsDir, filename);
+      fs27.writeFileSync(filePath, Buffer.from(result.data, "base64"));
       imageUrl = `/generated-assets/${filename}`;
       artworkStatus = "READY";
     } catch (imageErr) {
@@ -32624,8 +36929,8 @@ app.post("/api/ai/design/generate-artwork", requireStaffAuth, aiRateLimiter, asy
     const result = await imageManager.generateImage(prompt, { aspectRatio, imageSize });
     const assetId = `tori-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const filename = `${assetId}.png`;
-    const filePath = path24.join(assetsDir, filename);
-    fs25.writeFileSync(filePath, Buffer.from(result.data, "base64"));
+    const filePath = path26.join(assetsDir, filename);
+    fs27.writeFileSync(filePath, Buffer.from(result.data, "base64"));
     const imageUrl = `/generated-assets/${filename}`;
     return res.status(200).json({
       success: true,
@@ -32680,8 +36985,8 @@ Art Direction: Isolated original anime streetwear graphic on solid clean neutral
       mimeType = result.mimeType;
       const assetId = `tori-var-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       const filename = `${assetId}.png`;
-      const filePath = path24.join(assetsDir, filename);
-      fs25.writeFileSync(filePath, Buffer.from(base64Data, "base64"));
+      const filePath = path26.join(assetsDir, filename);
+      fs27.writeFileSync(filePath, Buffer.from(base64Data, "base64"));
       imageUrl = `/generated-assets/${filename}`;
     } catch (err) {
       console.warn("[Variation Generation Notice]", err?.message || err);
@@ -32996,15 +37301,15 @@ async function startServer() {
     });
   } else {
     const candidateDistDirs = [
-      path24.resolve(process.cwd(), "dist"),
-      path24.resolve(import.meta.dirname || process.cwd(), "dist"),
-      path24.resolve(import.meta.dirname || process.cwd(), "..", "dist")
+      path26.resolve(process.cwd(), "dist"),
+      path26.resolve(import.meta.dirname || process.cwd(), "dist"),
+      path26.resolve(import.meta.dirname || process.cwd(), "..", "dist")
     ];
-    const distDir = candidateDistDirs.find((d) => fs25.existsSync(path24.join(d, "index.html"))) || candidateDistDirs[0];
-    const indexHtmlPath = path24.join(distDir, "index.html");
+    const distDir = candidateDistDirs.find((d) => fs27.existsSync(path26.join(d, "index.html"))) || candidateDistDirs[0];
+    const indexHtmlPath = path26.join(distDir, "index.html");
     const getRuntimeSpaHtml = async () => {
-      if (!fs25.existsSync(indexHtmlPath)) return null;
-      const rawHtml = fs25.readFileSync(indexHtmlPath, "utf8");
+      if (!fs27.existsSync(indexHtmlPath)) return null;
+      const rawHtml = fs27.readFileSync(indexHtmlPath, "utf8");
       let metaDomainCode = "";
       let metaPixelId = "";
       try {
@@ -33038,6 +37343,8 @@ async function startServer() {
     }));
     const adminRoutePatterns = Array.from(
       /* @__PURE__ */ new Set([
+        "/admin",
+        "/admin/*",
         "/tori-ops-gateway",
         "/tori-ops-gateway/*",
         serverAdminPath,

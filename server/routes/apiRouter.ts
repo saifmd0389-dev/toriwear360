@@ -38,7 +38,21 @@ import {
   validatePaymentVerificationInput,
 } from '../validation/schemas';
 import { mediaCleanupService } from '../services/storage/mediaCleanupService';
-import { isMediaCoordinationError } from '../services/storage/mediaCoordination';
+import {
+  buildMediaCompositeKey,
+  isMediaCoordinationError,
+  mediaWriteCoordinator,
+} from '../services/storage/mediaCoordination';
+import { getStorageAdapter, IMMUTABLE_IMAGE_CACHE_CONTROL } from '../services/storage/storageAdapter';
+import {
+  buildMergedCustomDesignSubmissions,
+  CustomDesignSubmissionStatus,
+  CustomPngValidationError,
+  DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG,
+  isValidCustomDesignUrl,
+  normalizeCustomPrintStudioConfig,
+  validateAndPrepareCustomPngUpload,
+} from '../services/customPrintConfig';
 import { backInStockRepository, BrowserPushChannelStatus } from '../repositories/backInStockRepository';
 import {
   BackInStockValidationError,
@@ -1562,6 +1576,375 @@ async function isStaffOrAdmin(req: Request): Promise<boolean> {
   return Boolean(legacy && String(legacy.role || '').toUpperCase() !== 'CUSTOMER');
 }
 
+const customUploadRateBuckets = new Map<string, number[]>();
+
+function isCustomUploadRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const maxUploads = 25;
+  const existing = (customUploadRateBuckets.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (existing.length >= maxUploads) {
+    customUploadRateBuckets.set(ip, existing);
+    return true;
+  }
+  existing.push(now);
+  customUploadRateBuckets.set(ip, existing);
+  return false;
+}
+
+/**
+ * Custom PNG Print Studio Configuration & Approved Customer Gallery Showcase (Public)
+ */
+apiRouter.get('/v1/custom-designs/config', async (_req: Request, res: Response) => {
+  try {
+    const [settings, allOrders] = await Promise.all([
+      cmsRepository.getStoreSettings(),
+      orderRepository.getAll(),
+    ]);
+    const studioConfig = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const activeTiers = studioConfig.tiers.filter((t) => t.enabled !== false);
+    const activeColors = studioConfig.colors.filter((c) => c.enabled !== false);
+    const activePrintSizes = studioConfig.printSizes.filter((s) => s.enabled !== false);
+
+    const mergedSubmissions = buildMergedCustomDesignSubmissions(studioConfig, allOrders);
+    const approvedGallery = studioConfig.showcaseEnabled
+      ? mergedSubmissions
+          .filter((s) => s.status === 'APPROVED' || s.status === 'FEATURED')
+          .map((s) => ({
+            id: s.id,
+            title: s.title,
+            designUrl: s.designUrl,
+            customerDisplayName: s.customerDisplayName,
+            fitStyle: s.fitStyle,
+            color: s.color,
+            placement: s.placement,
+            printSize: s.printSize,
+            status: s.status,
+            createdAt: s.createdAt,
+          }))
+      : [];
+
+    res.json({
+      success: true,
+      data: {
+        tiers: activeTiers.length > 0 ? activeTiers : studioConfig.tiers.slice(0, 1),
+        placements: studioConfig.placements,
+        colors: activeColors.length > 0 ? activeColors : studioConfig.colors.slice(0, 1),
+        printSizes: activePrintSizes.length > 0 ? activePrintSizes : studioConfig.printSizes.slice(0, 1),
+        showcaseEnabled: studioConfig.showcaseEnabled,
+        approvedGallery,
+        acceptedFormat: 'image/png',
+        maxSizeBytes: 15 * 1024 * 1024,
+      },
+    });
+  } catch (err: any) {
+    console.error('[API] Custom design config error:', err);
+    res.json({
+      success: true,
+      data: {
+        tiers: DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.tiers,
+        placements: DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.placements,
+        colors: DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.colors,
+        printSizes: DEFAULT_CUSTOM_PRINT_STUDIO_CONFIG.printSizes,
+        showcaseEnabled: true,
+        approvedGallery: [],
+        acceptedFormat: 'image/png',
+        maxSizeBytes: 15 * 1024 * 1024,
+      },
+    });
+  }
+});
+
+/**
+ * Admin: Fetch full Custom PNG Studio config (tiers, colors, placements) + all Customer PNG Submissions
+ */
+apiRouter.get('/v1/admin/custom-designs/studio', requireStaffPermission('products.view'), async (_req: Request, res: Response) => {
+  try {
+    const [settings, allOrders] = await Promise.all([
+      cmsRepository.getStoreSettings(),
+      orderRepository.getAll(),
+    ]);
+    const studioConfig = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const submissions = buildMergedCustomDesignSubmissions(studioConfig, allOrders);
+
+    return res.json({
+      success: true,
+      data: {
+        config: {
+          tiers: studioConfig.tiers,
+          colors: studioConfig.colors,
+          placements: studioConfig.placements,
+          printSizes: studioConfig.printSizes,
+          showcaseEnabled: studioConfig.showcaseEnabled,
+        },
+        submissions,
+        summary: {
+          total: submissions.length,
+          approved: submissions.filter((s) => s.status === 'APPROVED').length,
+          featured: submissions.filter((s) => s.status === 'FEATURED').length,
+          pending: submissions.filter((s) => s.status === 'PENDING_REVIEW').length,
+          hidden: submissions.filter((s) => s.status === 'HIDDEN').length,
+        },
+      },
+    });
+  } catch (err: any) {
+    console.error('[API] Admin custom studio fetch error:', err);
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to load custom print studio.' });
+  }
+});
+
+/**
+ * Admin: Update Custom PNG Studio Tiers, Pricing, Blank Colors, Placements & Showcase toggle
+ */
+apiRouter.put('/v1/admin/custom-designs/config', requireStaffPermission('products.edit'), async (req: Request, res: Response) => {
+  try {
+    const settings = await cmsRepository.getStoreSettings();
+    const existingStudio = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const body = req.body || {};
+
+    if (body.tiers !== undefined && (!Array.isArray(body.tiers) || body.tiers.length === 0)) {
+      return res.status(400).json({ success: false, error: 'At least one custom T-shirt tier is required.' });
+    }
+    if (body.colors !== undefined && (!Array.isArray(body.colors) || body.colors.length === 0)) {
+      return res.status(400).json({ success: false, error: 'At least one T-shirt blank color is required.' });
+    }
+    if (body.placements !== undefined && (!Array.isArray(body.placements) || body.placements.length === 0)) {
+      return res.status(400).json({ success: false, error: 'At least one print placement option is required.' });
+    }
+    if (body.printSizes !== undefined && (!Array.isArray(body.printSizes) || body.printSizes.length === 0)) {
+      return res.status(400).json({ success: false, error: 'At least one design print size is required.' });
+    }
+
+    const nextStudio = normalizeCustomPrintStudioConfig({
+      tiers: body.tiers !== undefined ? body.tiers : existingStudio.tiers,
+      colors: body.colors !== undefined ? body.colors : existingStudio.colors,
+      placements: body.placements !== undefined ? body.placements : existingStudio.placements,
+      printSizes: body.printSizes !== undefined ? body.printSizes : existingStudio.printSizes,
+      showcaseEnabled: body.showcaseEnabled !== undefined ? Boolean(body.showcaseEnabled) : existingStudio.showcaseEnabled,
+      gallerySubmissions: existingStudio.gallerySubmissions,
+    });
+
+    if (!nextStudio.tiers.some((t) => t.enabled !== false)) {
+      return res.status(400).json({ success: false, error: 'At least one custom T-shirt tier must remain enabled.' });
+    }
+    if (!nextStudio.colors.some((c) => c.enabled !== false)) {
+      return res.status(400).json({ success: false, error: 'At least one blank T-shirt color must remain enabled.' });
+    }
+    if (!nextStudio.printSizes.some((s) => s.enabled !== false)) {
+      return res.status(400).json({ success: false, error: 'At least one design print size must remain enabled.' });
+    }
+
+    const actorId = (req as any).staffUser?.id || (req as any).user?.id || 'ADMIN';
+    await cmsRepository.updateStoreSettings({ customPrintStudio: nextStudio }, actorId);
+
+    return res.json({
+      success: true,
+      data: {
+        tiers: nextStudio.tiers,
+        colors: nextStudio.colors,
+        placements: nextStudio.placements,
+        printSizes: nextStudio.printSizes,
+        showcaseEnabled: nextStudio.showcaseEnabled,
+      },
+    });
+  } catch (err: any) {
+    console.error('[API] Admin custom studio config save error:', err);
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to update custom print configuration.' });
+  }
+});
+
+/**
+ * Admin: Moderate or edit an individual Customer Custom PNG Submission for the Approved Gallery
+ */
+apiRouter.patch('/v1/admin/custom-designs/submissions/:id', requireStaffPermission('products.edit'), async (req: Request, res: Response) => {
+  try {
+    const submissionId = String(req.params.id || '').trim();
+    if (!submissionId) {
+      return res.status(400).json({ success: false, error: 'Submission ID is required.' });
+    }
+
+    const [settings, allOrders] = await Promise.all([
+      cmsRepository.getStoreSettings(),
+      orderRepository.getAll(),
+    ]);
+    const studioConfig = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const merged = buildMergedCustomDesignSubmissions(studioConfig, allOrders);
+    const existing = merged.find((s) => s.id === submissionId);
+
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Custom PNG submission not found.' });
+    }
+
+    const validStatuses: CustomDesignSubmissionStatus[] = ['PENDING_REVIEW', 'APPROVED', 'FEATURED', 'HIDDEN'];
+    const rawStatus = req.body?.status ? String(req.body.status).toUpperCase() as CustomDesignSubmissionStatus : existing.status;
+    if (!validStatuses.includes(rawStatus)) {
+      return res.status(400).json({ success: false, error: 'Invalid gallery status.' });
+    }
+
+    const updatedEntry = {
+      ...existing,
+      status: rawStatus,
+      title: typeof req.body?.title === 'string' && req.body.title.trim() ? req.body.title.trim().slice(0, 120) : existing.title,
+      customerDisplayName: typeof req.body?.customerDisplayName === 'string' && req.body.customerDisplayName.trim()
+        ? req.body.customerDisplayName.trim().slice(0, 80)
+        : existing.customerDisplayName,
+      fitStyle: typeof req.body?.fitStyle === 'string' && req.body.fitStyle.trim() ? req.body.fitStyle.trim().slice(0, 80) : existing.fitStyle,
+      color: typeof req.body?.color === 'string' && req.body.color.trim() ? req.body.color.trim().slice(0, 48) : existing.color,
+      placement: typeof req.body?.placement === 'string' && req.body.placement.trim() ? req.body.placement.trim().slice(0, 48) : existing.placement,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextSubmissions = [...studioConfig.gallerySubmissions];
+    const idx = nextSubmissions.findIndex((g) => g.id === submissionId);
+    if (idx > -1) {
+      nextSubmissions[idx] = updatedEntry;
+    } else {
+      nextSubmissions.unshift(updatedEntry);
+    }
+
+    const nextStudio = normalizeCustomPrintStudioConfig({
+      ...studioConfig,
+      gallerySubmissions: nextSubmissions,
+    });
+    const actorId = (req as any).staffUser?.id || (req as any).user?.id || 'ADMIN';
+    await cmsRepository.updateStoreSettings({ customPrintStudio: nextStudio }, actorId);
+
+    return res.json({ success: true, data: updatedEntry });
+  } catch (err: any) {
+    console.error('[API] Admin custom gallery moderation error:', err);
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to update submission status.' });
+  }
+});
+
+/**
+ * Admin: Add a curated PNG artwork directly to the Approved Customer Gallery
+ */
+apiRouter.post('/v1/admin/custom-designs/gallery', requireStaffPermission('products.edit'), async (req: Request, res: Response) => {
+  try {
+    const { designUrl, filename, title, customerDisplayName, fitStyle, color, placement, status } = req.body || {};
+    if (!isValidCustomDesignUrl(designUrl)) {
+      return res.status(400).json({ success: false, error: 'A valid uploaded custom PNG design URL is required.' });
+    }
+
+    const settings = await cmsRepository.getStoreSettings();
+    const studioConfig = normalizeCustomPrintStudioConfig(settings?.customPrintStudio);
+    const validStatuses: CustomDesignSubmissionStatus[] = ['PENDING_REVIEW', 'APPROVED', 'FEATURED', 'HIDDEN'];
+    const resolvedStatus: CustomDesignSubmissionStatus = validStatuses.includes(String(status || '').toUpperCase() as CustomDesignSubmissionStatus)
+      ? (String(status).toUpperCase() as CustomDesignSubmissionStatus)
+      : 'APPROVED';
+
+    const nowIso = new Date().toISOString();
+    const newEntry = {
+      id: `gal-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      designUrl: String(designUrl).trim(),
+      filename: typeof filename === 'string' && filename.trim() ? filename.trim().slice(0, 120) : 'showcase-design.png',
+      title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Featured Custom Print',
+      customerDisplayName: typeof customerDisplayName === 'string' && customerDisplayName.trim() ? customerDisplayName.trim().slice(0, 80) : 'TORI Creator',
+      fitStyle: typeof fitStyle === 'string' && fitStyle.trim() ? fitStyle.trim().slice(0, 80) : studioConfig.tiers[0]?.fitStyle,
+      color: typeof color === 'string' && color.trim() ? color.trim().slice(0, 48) : studioConfig.colors[0]?.name,
+      placement: typeof placement === 'string' && placement.trim() ? placement.trim().slice(0, 48) : studioConfig.placements[0],
+      status: resolvedStatus,
+      curatedByAdmin: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const nextStudio = normalizeCustomPrintStudioConfig({
+      ...studioConfig,
+      gallerySubmissions: [newEntry, ...studioConfig.gallerySubmissions],
+    });
+    const actorId = (req as any).staffUser?.id || (req as any).user?.id || 'ADMIN';
+    await cmsRepository.updateStoreSettings({ customPrintStudio: nextStudio }, actorId);
+    await mediaCleanupService.markUrlsCommitted([newEntry.designUrl]).catch(() => {});
+
+    return res.status(201).json({ success: true, data: newEntry });
+  } catch (err: any) {
+    console.error('[API] Admin add custom gallery entry error:', err);
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to add gallery submission.' });
+  }
+});
+
+/**
+ * Customer Custom PNG Design Upload (Strict PNG-only, lossless alpha preserved)
+ */
+apiRouter.post('/v1/custom-designs/upload', async (req: Request, res: Response) => {
+  try {
+    const ip = (req.ip || req.socket.remoteAddress || '127.0.0.1').replace('::ffff:', '');
+    if (isCustomUploadRateLimited(ip)) {
+      return res.status(429).json({
+        success: false,
+        error: 'Too many artwork uploads from this network. Please wait a few minutes and try again.',
+      });
+    }
+
+    const { dataUrl, filename, sessionId } = req.body || {};
+    const validated = await validateAndPrepareCustomPngUpload(
+      String(dataUrl || ''),
+      typeof filename === 'string' ? filename : undefined
+    );
+
+    const uniqueId = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+    const safeBase = validated.filename.replace(/\.png$/i, '');
+    const destinationPath = `custom-designs/${safeBase}-${uniqueId}.png`;
+
+    const storage = getStorageAdapter();
+    await mediaWriteCoordinator.assertKeysNotRetiredOrDeleting(
+      [buildMediaCompositeKey(storage.providerName, destinationPath)],
+      { codeOnRetired: 'MEDIA_KEY_PERMANENTLY_RETIRED' }
+    );
+
+    const uploadRes = await storage.uploadFile(validated.buffer, destinationPath, 'image/png', {
+      cacheControl: IMMUTABLE_IMAGE_CACHE_CONTROL,
+    });
+
+    if (!uploadRes.success || !uploadRes.url) {
+      return res.status(uploadRes.statusCode || 502).json({
+        success: false,
+        error: uploadRes.error || 'Failed to store uploaded PNG design.',
+      });
+    }
+
+    const authCustomer = await resolveAuthenticatedCustomer(req);
+    const ownerId = String(authCustomer?.id || `GUEST:${ip}`).trim();
+    await mediaCleanupService
+      .registerPendingUpload({
+        url: uploadRes.url,
+        ownerId,
+        sessionId: typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : undefined,
+        storageKey: uploadRes.destinationPath,
+        provider: storage.providerName,
+      })
+      .catch((regErr) => {
+        if (isMediaCoordinationError(regErr)) throw regErr;
+      });
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        url: uploadRes.url,
+        filename: validated.filename,
+        width: validated.width,
+        height: validated.height,
+        hasAlpha: validated.hasAlpha,
+        sizeBytes: validated.sizeBytes,
+        contentType: 'image/png',
+      },
+    });
+  } catch (err: any) {
+    if (err instanceof CustomPngValidationError) {
+      return res.status(err.statusCode).json({ success: false, error: err.message });
+    }
+    if (isMediaCoordinationError(err)) {
+      return res.status(409).json({ success: false, error: err.message });
+    }
+    console.error('[API] Custom PNG upload error:', err);
+    return res.status(400).json({
+      success: false,
+      error: err?.message || 'Failed to upload custom PNG design.',
+    });
+  }
+});
+
 /**
  * Server-authoritative Order Creation.
  * Never trusts prices or subtotals sent by client. Verifies inventory and creates immutable snapshots.
@@ -1586,6 +1969,15 @@ apiRouter.post('/v1/orders', async (req: Request, res: Response) => {
 
   if (!result.success) {
     return res.status(400).json(result);
+  }
+
+  if (result.order) {
+    const committedCustomUrls = (result.order.items || [])
+      .map((it) => it.customDesignUrl)
+      .filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+    if (committedCustomUrls.length > 0) {
+      mediaCleanupService.markUrlsCommitted(committedCustomUrls).catch(() => {});
+    }
   }
 
   return res.status(201).json(result);

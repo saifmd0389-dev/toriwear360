@@ -45,8 +45,9 @@ function buildItemsTableHtml(order: OrderRecord): string {
     .map(
       (it) => `<tr>
         <td style="padding:10px 8px;border-bottom:1px solid #27272a;font-size:13px;color:#f4f4f5;">
-          <div style="font-weight:700;color:#ffffff;">${escapeHtml(it.productName)}</div>
-          <div style="font-size:11px;color:#a1a1aa;margin-top:2px;">Size: ${escapeHtml(it.size)}${it.color ? ` • ${escapeHtml(it.color)}` : ''}</div>
+          <div style="font-weight:700;color:#ffffff;">${escapeHtml(it.productName)}${it.isCustomDesign ? ' <span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#7c2d12;color:#fed7aa;">CUSTOM PNG PRINT</span>' : ''}</div>
+          <div style="font-size:11px;color:#a1a1aa;margin-top:2px;">Size: ${escapeHtml(it.size)}${it.color ? ` • ${escapeHtml(it.color)}` : ''}${it.customPlacement ? ` • Print: ${escapeHtml(it.customPlacement)}` : ''}${it.customPrintSize ? ` • Design Size: ${escapeHtml(it.customPrintSize)}` : ''}</div>
+          ${it.customNotes ? `<div style="font-size:11px;color:#d4d4d8;margin-top:2px;">Instructions: ${escapeHtml(it.customNotes)}</div>` : ''}
         </td>
         <td align="center" style="padding:10px 8px;border-bottom:1px solid #27272a;font-size:13px;color:#d4d4d8;">${Number(it.quantity || 1)}</td>
         <td align="right" style="padding:10px 8px;border-bottom:1px solid #27272a;font-size:13px;font-weight:700;color:#ffffff;">${escapeHtml(formatInrAmount(it.totalPrice))}</td>
@@ -102,7 +103,7 @@ function buildItemsText(order: OrderRecord): string {
   const items = Array.isArray(order.items) ? order.items : [];
   const lines = items.map(
     (it) =>
-      `- ${it.productName} (${it.size}${it.color ? `, ${it.color}` : ''}) x${it.quantity || 1} — ${formatInrAmount(it.totalPrice)}`
+      `- ${it.productName}${it.isCustomDesign ? ' [CUSTOM PNG PRINT]' : ''} (${it.size}${it.color ? `, ${it.color}` : ''}${it.customPlacement ? `, ${it.customPlacement}` : ''}${it.customPrintSize ? `, Design: ${it.customPrintSize}` : ''}) x${it.quantity || 1} — ${formatInrAmount(it.totalPrice)}`
   );
   lines.push(`Subtotal: ${formatInrAmount(order.subtotal)}`);
   if (Number(order.discount || 0) > 0) {

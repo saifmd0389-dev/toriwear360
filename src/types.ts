@@ -245,6 +245,13 @@ export interface CartItem {
   size: string;
   color: string;
   quantity: number;
+  isCustomDesign?: boolean;
+  customDesignUrl?: string;
+  customDesignFilename?: string;
+  customPlacement?: string;
+  customPrintSize?: string;
+  customFitStyle?: string;
+  customNotes?: string;
 }
 
 export interface ShippingAddress {
@@ -294,6 +301,8 @@ export interface OrderDetails {
   refundStatus?: 'Pending' | 'Refund Initiated' | 'Refund Completed' | 'Not Applicable (COD)';
   courierPartner?: string;
   trackingNumber?: string;
+  isCustomOrder?: boolean;
+  orderType?: string;
   timeline?: OrderTimelineEntry[];
 }
 

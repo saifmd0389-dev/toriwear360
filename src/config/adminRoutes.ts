@@ -119,7 +119,7 @@ export const ADMIN_CONFIG = {
 };
 
 function getCandidateGatewayPaths(): string[] {
-  const candidates = [ADMIN_GATEWAY_PATH.toLowerCase(), DEFAULT_ADMIN_PATH.toLowerCase()];
+  const candidates = [ADMIN_GATEWAY_PATH.toLowerCase(), DEFAULT_ADMIN_PATH.toLowerCase(), '/admin'];
   return Array.from(new Set(candidates.filter(Boolean)));
 }
 
@@ -134,21 +134,12 @@ function isProductStorefrontPath(cleanPath: string): boolean {
 }
 
 /**
- * Checks if a given URL pathname or hash matches the configured private admin gateway route
- * or canonical /tori-ops-gateway base route.
- * Standard paths such as /admin or #admin are intentionally rejected.
+ * Checks if a given URL pathname or hash matches the configured private admin gateway route,
+ * canonical /tori-ops-gateway base route, or standard /admin alias.
  */
 export function isAdminPath(pathname: string = '', hash: string = ''): boolean {
   const cleanPath = normalizePathname(pathname);
   const cleanHash = hash.trim().toLowerCase().replace(/\/+/g, '/').replace(/\/+$/, '');
-
-  // Explicitly reject standard /admin and #admin routes
-  if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) {
-    return false;
-  }
-  if (cleanHash === '#admin' || cleanHash.startsWith('#admin/')) {
-    return false;
-  }
 
   const candidates = getCandidateGatewayPaths();
 
@@ -157,7 +148,7 @@ export function isAdminPath(pathname: string = '', hash: string = ''): boolean {
       return true;
     }
 
-    // Handle proxy mount prefixes (e.g. /share/<id>/tori-ops-gateway or /share/<id>/tori-ops-gateway/login)
+    // Handle proxy mount prefixes (e.g. /share/<id>/tori-ops-gateway or /share/<id>/admin)
     if (cleanPath && !isProductStorefrontPath(cleanPath)) {
       if (cleanPath.endsWith(gatewayLower) || cleanPath.includes(`${gatewayLower}/`)) {
         return true;

@@ -10,6 +10,7 @@ import {
   buildMediaCompositeKey,
   mediaWriteCoordinator,
 } from '../services/storage/mediaCoordination';
+import { getCustomPrintTier } from '../services/customPrintConfig';
 
 const STORE_PATH = resolveSecureStorePath('orders-store.json', 'public/generated-assets/orders-store.json');
 
@@ -57,6 +58,13 @@ export interface OrderItemRecord {
   image: string;
   discount?: number;
   tax?: number;
+  isCustomDesign?: boolean;
+  customDesignUrl?: string;
+  customDesignFilename?: string;
+  customPlacement?: string;
+  customPrintSize?: string;
+  customFitStyle?: string;
+  customNotes?: string;
 }
 
 export interface OrderTimelineRecord {
@@ -102,6 +110,8 @@ export interface OrderRecord {
   whatsappOptIn?: boolean;
   whatsappOptInAt?: Date;
   whatsappNumber?: string;
+  isCustomOrder?: boolean;
+  orderType?: string;
   ipAddress?: string;
   timeline: OrderTimelineRecord[];
   createdAt: Date;
@@ -298,9 +308,40 @@ export class OrderRepository {
         if (db.product) {
           const prodExists = await db.product.findUnique({ where: { id: it.productId } });
           if (!prodExists) {
-            const firstProd = await db.product.findFirst();
-            if (firstProd) {
-              validProductId = firstProd.id;
+            const customTier = getCustomPrintTier(it.productId);
+            if (customTier) {
+              try {
+                const customBlank = await db.product.upsert({
+                  where: { id: customTier.productId },
+                  update: {},
+                  create: {
+                    id: customTier.productId,
+                    catalogNumber: `CUSTOM-${customTier.skuPrefix}`,
+                    name: customTier.name,
+                    slug: customTier.productId,
+                    department: customTier.department,
+                    world: customTier.world,
+                    franchise: 'TORIWEAR Custom Studio',
+                    universe: 'TORI',
+                    fit: customTier.fitStyle,
+                    price: customTier.unitPrice,
+                    originalPrice: customTier.unitPrice,
+                    description: customTier.description,
+                    publishingStatus: 'DRAFT',
+                  },
+                });
+                validProductId = customBlank.id;
+              } catch {
+                const firstProd = await db.product.findFirst();
+                if (firstProd) {
+                  validProductId = firstProd.id;
+                }
+              }
+            } else {
+              const firstProd = await db.product.findFirst();
+              if (firstProd) {
+                validProductId = firstProd.id;
+              }
             }
           }
         }
@@ -324,6 +365,12 @@ export class OrderRepository {
           unitPrice: it.unitPrice,
           totalPrice: it.totalPrice,
           image: resolvedImage,
+          isCustomDesign: Boolean(it.isCustomDesign),
+          customDesignUrl: it.customDesignUrl || null,
+          customDesignFilename: it.customDesignFilename || null,
+          customPlacement: it.customPlacement || null,
+          customFitStyle: it.customFitStyle || null,
+          customNotes: it.customNotes || null,
         });
       }
 
@@ -357,6 +404,12 @@ export class OrderRepository {
           whatsappOptIn: orderToSave.whatsappOptIn === true,
           whatsappOptInAt: orderToSave.whatsappOptInAt || null,
           whatsappNumber: orderToSave.whatsappNumber || null,
+          isCustomOrder: Boolean(orderToSave.isCustomOrder || (orderToSave.items || []).some((it) => it.isCustomDesign)),
+          orderType:
+            orderToSave.orderType ||
+            ((orderToSave.isCustomOrder || (orderToSave.items || []).some((it) => it.isCustomDesign))
+              ? 'SPECIAL_CUSTOM_MODIFICATION'
+              : 'STANDARD'),
           items: {
             create: itemsToCreate,
           },
@@ -388,7 +441,7 @@ export class OrderRepository {
 
     try {
       await mediaWriteCoordinator.executeCoordinatedWrite({
-        payload: (order.items || []).map((it) => it.image),
+        payload: (order.items || []).flatMap((it) => [it.image, it.customDesignUrl].filter(Boolean)),
         executeInTx: async (tx) => {
           if (tx?.order) {
             await persistOrderToDb(tx, order);
@@ -403,19 +456,29 @@ export class OrderRepository {
     } catch (err: any) {
       if (err instanceof MediaConflictError || err instanceof MediaCoordinationUnavailableError) {
         // Checkout resilience without unsafe managed media references:
-        // Strip blocked/unverified managed OrderItem.image to null (column is nullable `String? @db.Text`)
+        // Strip blocked/unverified managed OrderItem.image / customDesignUrl to null
         // so customer checkout succeeds without ever bypassing media coordination!
         const storage = getStorageAdapter();
         const blockedSet = err instanceof MediaConflictError ? new Set(err.compositeKeys) : null;
         const sanitizedItems = (order.items || []).map((it) => {
+          let nextItem = it;
           const rawImg = typeof it.image === 'string' ? it.image : ((it.image as any)?.url || '');
           const managedKey = rawImg ? storage.resolveManagedStorageKey(rawImg) : null;
-          if (!managedKey) return it;
-          const compositeKey = buildMediaCompositeKey(storage.providerName, managedKey);
-          if (!blockedSet || blockedSet.has(compositeKey)) {
-            return { ...it, image: null as any };
+          if (managedKey) {
+            const compositeKey = buildMediaCompositeKey(storage.providerName, managedKey);
+            if (!blockedSet || blockedSet.has(compositeKey)) {
+              nextItem = { ...nextItem, image: null as any };
+            }
           }
-          return it;
+          const customImg = typeof it.customDesignUrl === 'string' ? it.customDesignUrl : '';
+          const customManagedKey = customImg ? storage.resolveManagedStorageKey(customImg) : null;
+          if (customManagedKey) {
+            const customCompositeKey = buildMediaCompositeKey(storage.providerName, customManagedKey);
+            if (!blockedSet || blockedSet.has(customCompositeKey)) {
+              nextItem = { ...nextItem, customDesignUrl: undefined };
+            }
+          }
+          return nextItem;
         });
 
         finalOrder = { ...order, items: sanitizedItems };
@@ -426,7 +489,7 @@ export class OrderRepository {
         // Retry persistence with sanitized order (zero blocked/unverified managed references)
         try {
           await mediaWriteCoordinator.executeCoordinatedWrite({
-            payload: finalOrder.items.map((it) => it.image),
+            payload: finalOrder.items.flatMap((it) => [it.image, it.customDesignUrl].filter(Boolean)),
             executeInTx: async (tx) => {
               if (tx?.order) {
                 await persistOrderToDb(tx, finalOrder);
@@ -640,6 +703,13 @@ export class OrderRepository {
           image: it.image || '',
           discount: it.discount,
           tax: it.tax,
+          isCustomDesign: typeof it.isCustomDesign === 'boolean' ? it.isCustomDesign : Boolean(originalItem?.isCustomDesign),
+          customDesignUrl: it.customDesignUrl || originalItem?.customDesignUrl || undefined,
+          customDesignFilename: it.customDesignFilename || originalItem?.customDesignFilename || undefined,
+          customPlacement: it.customPlacement || originalItem?.customPlacement || undefined,
+          customPrintSize: it.customPrintSize || originalItem?.customPrintSize || undefined,
+          customFitStyle: it.customFitStyle || originalItem?.customFitStyle || undefined,
+          customNotes: it.customNotes || originalItem?.customNotes || undefined,
         };
       }),
       courierPartner: prismaOrder.courierPartner || undefined,
@@ -655,6 +725,16 @@ export class OrderRepository {
         ? new Date(prismaOrder.whatsappOptInAt)
         : fallbackOrder?.whatsappOptInAt,
       whatsappNumber: prismaOrder.whatsappNumber || fallbackOrder?.whatsappNumber || undefined,
+      isCustomOrder:
+        typeof prismaOrder.isCustomOrder === 'boolean'
+          ? prismaOrder.isCustomOrder
+          : Boolean(fallbackOrder?.isCustomOrder || (prismaOrder.items || []).some((it: any) => it.isCustomDesign)),
+      orderType:
+        prismaOrder.orderType ||
+        fallbackOrder?.orderType ||
+        ((prismaOrder.isCustomOrder || (prismaOrder.items || []).some((it: any) => it.isCustomDesign))
+          ? 'SPECIAL_CUSTOM_MODIFICATION'
+          : 'STANDARD'),
       timeline: (prismaOrder.statusHistory || []).map((h: any) => ({
         status: h.toStatus,
         timestamp: h.timestamp ? new Date(h.timestamp).toISOString() : new Date().toISOString(),

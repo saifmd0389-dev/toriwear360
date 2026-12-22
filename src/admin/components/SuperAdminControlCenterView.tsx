@@ -12,7 +12,6 @@ import {
   PlusCircle,
   X,
   Copy,
-  Check,
   ShieldCheck,
 } from 'lucide-react';
 import { platformApi } from '../services/platformService';
@@ -63,13 +62,6 @@ export const SuperAdminControlCenterView: React.FC = () => {
   // Modals
   const [passwordModalUser, setPasswordModalUser] = useState<PlatformUser | null>(null);
   const [accessModalPartner, setAccessModalPartner] = useState<PlatformUser | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-
-  const copyText = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(id);
-    setTimeout(() => setCopiedKey(null), 2500);
-  };
 
   // New Partner Modal
   const [showCreatePartnerModal, setShowCreatePartnerModal] = useState(false);
@@ -466,7 +458,7 @@ export const SuperAdminControlCenterView: React.FC = () => {
                           className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                           title="Copy Password"
                         >
-                          {copiedKey === `pass-${partner.id}` ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                          <Copy className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
@@ -535,7 +527,7 @@ export const SuperAdminControlCenterView: React.FC = () => {
                               className="text-slate-400 hover:text-slate-700 cursor-pointer p-0.5"
                               title="Copy Password"
                             >
-                              {copiedKey === `pass-${s.id}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                              <Copy className="w-3 h-3" />
                             </button>
                           </div>
                         </td>
