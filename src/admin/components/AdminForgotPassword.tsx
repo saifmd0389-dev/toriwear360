@@ -59,7 +59,7 @@ export const AdminForgotPassword: React.FC<AdminForgotPasswordProps> = ({ onBack
         </div>
         <h2 className="mt-4 text-xl font-bold tracking-tight text-white">Reset Account Password</h2>
         <p className="mt-1 text-xs text-neutral-400">
-          Enter your registered enterprise email address to receive a secure single-use recovery link.
+          Enter your registered work email or User ID to receive a secure single-use recovery link.
         </p>
       </div>
 
@@ -76,16 +76,16 @@ export const AdminForgotPassword: React.FC<AdminForgotPasswordProps> = ({ onBack
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-1.5">
-                  Registered Work Email
+                  Registered Email or User ID
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="email"
+                    type="text"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="partner@toriwear.com"
+                    placeholder="TORI-001, admin@toriwear.com, or saif@toriwear.com"
                     className="w-full pl-10 pr-3.5 py-2.5 bg-neutral-900 border border-neutral-700 rounded-xl text-sm text-white focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
                   />
                 </div>
@@ -105,16 +105,16 @@ export const AdminForgotPassword: React.FC<AdminForgotPasswordProps> = ({ onBack
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white">Reset Link Issued</h3>
+                <h3 className="text-base font-bold text-white">Reset Request Processed</h3>
                 <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
-                  A single-use cryptographically signed reset token has been issued for <strong className="text-white">{email}</strong>. It will automatically expire in 1 hour.
+                  If <strong className="text-white">{email}</strong> matches an authorized admin, partner, or staff account, a single-use reset link has been issued and expires in 15 minutes.
                 </p>
               </div>
 
-              {issuedToken && (
+              {issuedToken ? (
                 <div className="p-3 bg-neutral-900/90 border border-neutral-800 rounded-xl text-left text-xs space-y-2">
                   <div className="text-[11px] text-neutral-400 uppercase font-mono tracking-wider">
-                    Direct Reset Link (Demonstration Mode):
+                    Direct Reset Link (Preview Mode):
                   </div>
                   <button
                     onClick={() => onNavigateToReset ? onNavigateToReset(issuedToken) : window.location.assign(`${getAdminSubpath('reset-password')}?token=${issuedToken}`)}
@@ -123,6 +123,10 @@ export const AdminForgotPassword: React.FC<AdminForgotPasswordProps> = ({ onBack
                     Click to Open Reset Form: {getAdminSubpath('reset-password')}?token={issuedToken.slice(0, 16)}...
                   </button>
                 </div>
+              ) : (
+                <p className="text-[11px] text-neutral-400 leading-relaxed">
+                  No direct preview link was generated? Double-check that you entered your registered admin/partner email or User ID (not a personal storefront login), then try again.
+                </p>
               )}
             </div>
           )}

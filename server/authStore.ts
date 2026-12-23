@@ -433,7 +433,11 @@ class AuthStore {
 
   private seedDefaultCredentials() {
     // Only Super Admin / Founder has initial bootstrap password if configured
-    const bootstrapPassword = process.env.TORI_BOOTSTRAP_ADMIN_PASSWORD;
+    const bootstrapPassword = (
+      process.env.TORI_BOOTSTRAP_ADMIN_PASSWORD ||
+      process.env.TORI_INITIAL_ADMIN_PASSWORD ||
+      ''
+    ).trim();
     const saifSalt = this.generateSalt();
     this.credentials.set('usr-saif', {
       userId: 'usr-saif',
@@ -1583,19 +1587,32 @@ class AuthStore {
       return { success: false, error: 'Password must contain at least one uppercase letter and one number.' };
     }
 
-    const cred = this.credentials.get(record.userId);
     const user = userStore.getUserById(record.userId);
-    if (!cred || !user) return { success: false, error: 'Account not found.' };
+    if (!user) return { success: false, error: 'Account not found.' };
 
+    let cred = await this.ensureCredentialFromDb(record.userId, user.email);
     const salt = this.generateSalt();
     const hash = this.hashPassword(newPassword, salt);
 
-    cred.passwordHash = hash;
-    cred.salt = salt;
-    cred.lastPasswordChange = new Date().toISOString();
-    cred.mustChangePasswordOnFirstLogin = false;
-    cred.failedLoginAttempts = 0;
-    cred.lockoutUntil = undefined;
+    if (!cred) {
+      cred = {
+        userId: record.userId,
+        passwordHash: hash,
+        salt,
+        failedLoginAttempts: 0,
+        lastPasswordChange: new Date().toISOString(),
+        mustChangePasswordOnFirstLogin: false,
+        twoFactorEnabled: Boolean(user.twoFactorEnabled),
+      };
+      this.credentials.set(record.userId, cred);
+    } else {
+      cred.passwordHash = hash;
+      cred.salt = salt;
+      cred.lastPasswordChange = new Date().toISOString();
+      cred.mustChangePasswordOnFirstLogin = false;
+      cred.failedLoginAttempts = 0;
+      cred.lockoutUntil = undefined;
+    }
     record.used = true;
     this.saveCredentialsToDisk();
 
