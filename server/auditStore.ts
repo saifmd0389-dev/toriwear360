@@ -63,7 +63,7 @@ class AuditStore {
     // Append to immutable log
     this.logs.unshift(newEntry);
     if (newEntry.action.startsWith('FAILED_LOGIN_')) {
-      console.log(`[AUTH] Verification rejected (${newEntry.action}) for ${newEntry.recordAffected}`);
+      console.log(`[AUTH] Sign-in rejected (${newEntry.action}).`);
     } else {
       console.log(`[AUDIT] [${newEntry.severity}] ${newEntry.action} by ${newEntry.userName} (${newEntry.userRole}) on ${newEntry.module}: ${newEntry.recordAffected}`);
     }
