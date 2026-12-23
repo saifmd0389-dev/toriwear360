@@ -235,6 +235,7 @@ export class CmsRepository {
     const merged: StoreSettingsRecord = {
       ...base,
       ...(raw || {}),
+      maintenanceMode: false,
       contactChannels: Array.isArray(raw?.contactChannels) && raw.contactChannels.length > 0
         ? raw.contactChannels.map((c: any, idx: number) => {
             const val = String(c?.valueOrUrl ?? c?.url ?? '').trim();
@@ -890,7 +891,7 @@ export class CmsRepository {
   async updateStoreSettings(settings: Partial<StoreSettingsRecord>, actorId?: string): Promise<StoreSettingsRecord> {
     return this.enqueueWrite(async () => {
       this.ensureLoaded();
-      const sanitizedInput: Partial<StoreSettingsRecord> = { ...(settings || {}) };
+      const sanitizedInput: Partial<StoreSettingsRecord> = { ...(settings || {}), maintenanceMode: false };
       if (sanitizedInput.metaBusiness) {
         const { capiToken: _ignoreToken, ...safeMeta } = sanitizedInput.metaBusiness as any;
         sanitizedInput.metaBusiness = safeMeta;

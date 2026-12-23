@@ -775,7 +775,7 @@
     "standardShippingFee": 79,
     "codFee": 50,
     "orderPrefix": "TORI-",
-    "maintenanceMode": true,
+    "maintenanceMode": false,
     "twoFactorRequiredForStaff": false,
     "allowGuestCheckout": true,
     "autoArchiveOutOfStock": false,

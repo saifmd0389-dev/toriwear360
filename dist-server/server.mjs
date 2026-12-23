@@ -9859,6 +9859,7 @@ var init_cmsRepository = __esm({
         const merged = {
           ...base,
           ...raw || {},
+          maintenanceMode: false,
           contactChannels: Array.isArray(raw?.contactChannels) && raw.contactChannels.length > 0 ? raw.contactChannels.map((c, idx) => {
             const val = String(c?.valueOrUrl ?? c?.url ?? "").trim();
             const active = c?.isEnabled !== void 0 ? c.isEnabled !== false : c?.enabled !== false;
@@ -10473,7 +10474,7 @@ var init_cmsRepository = __esm({
       async updateStoreSettings(settings, actorId) {
         return this.enqueueWrite(async () => {
           this.ensureLoaded();
-          const sanitizedInput = { ...settings || {} };
+          const sanitizedInput = { ...settings || {}, maintenanceMode: false };
           if (sanitizedInput.metaBusiness) {
             const { capiToken: _ignoreToken, ...safeMeta } = sanitizedInput.metaBusiness;
             sanitizedInput.metaBusiness = safeMeta;
@@ -11353,7 +11354,7 @@ var AuditStore = class {
     };
     this.logs.unshift(newEntry);
     if (newEntry.action.startsWith("FAILED_LOGIN_")) {
-      console.log(`[AUTH] Verification rejected (${newEntry.action}) for ${newEntry.recordAffected}`);
+      console.log(`[AUTH] Sign-in rejected (${newEntry.action}).`);
     } else {
       console.log(`[AUDIT] [${newEntry.severity}] ${newEntry.action} by ${newEntry.userName} (${newEntry.userRole}) on ${newEntry.module}: ${newEntry.recordAffected}`);
     }
@@ -13438,7 +13439,7 @@ var AuthStore = class {
     return crypto4.randomBytes(16).toString("hex");
   }
   seedDefaultCredentials() {
-    const bootstrapPassword = process.env.TORI_BOOTSTRAP_ADMIN_PASSWORD;
+    const bootstrapPassword = (process.env.TORI_BOOTSTRAP_ADMIN_PASSWORD || process.env.TORI_INITIAL_ADMIN_PASSWORD || "").trim();
     const saifSalt = this.generateSalt();
     this.credentials.set("usr-saif", {
       userId: "usr-saif",
@@ -14397,17 +14398,30 @@ var AuthStore = class {
     if (!/[A-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
       return { success: false, error: "Password must contain at least one uppercase letter and one number." };
     }
-    const cred = this.credentials.get(record.userId);
     const user = userStore.getUserById(record.userId);
-    if (!cred || !user) return { success: false, error: "Account not found." };
+    if (!user) return { success: false, error: "Account not found." };
+    let cred = await this.ensureCredentialFromDb(record.userId, user.email);
     const salt = this.generateSalt();
     const hash = this.hashPassword(newPassword, salt);
-    cred.passwordHash = hash;
-    cred.salt = salt;
-    cred.lastPasswordChange = (/* @__PURE__ */ new Date()).toISOString();
-    cred.mustChangePasswordOnFirstLogin = false;
-    cred.failedLoginAttempts = 0;
-    cred.lockoutUntil = void 0;
+    if (!cred) {
+      cred = {
+        userId: record.userId,
+        passwordHash: hash,
+        salt,
+        failedLoginAttempts: 0,
+        lastPasswordChange: (/* @__PURE__ */ new Date()).toISOString(),
+        mustChangePasswordOnFirstLogin: false,
+        twoFactorEnabled: Boolean(user.twoFactorEnabled)
+      };
+      this.credentials.set(record.userId, cred);
+    } else {
+      cred.passwordHash = hash;
+      cred.salt = salt;
+      cred.lastPasswordChange = (/* @__PURE__ */ new Date()).toISOString();
+      cred.mustChangePasswordOnFirstLogin = false;
+      cred.failedLoginAttempts = 0;
+      cred.lockoutUntil = void 0;
+    }
     record.used = true;
     this.saveCredentialsToDisk();
     if (prisma2) {
@@ -33747,7 +33761,7 @@ cmsRouter.get(["/settings", "/cms/settings", "/admin/settings", "/admin/cms/sett
         standardShippingFee: full.standardShippingFee,
         codFee: full.codFee,
         currency: full.currency,
-        maintenanceMode: full.maintenanceMode,
+        maintenanceMode: false,
         twinComboEnabled: full.twinComboEnabled !== false,
         kidsComingSoon: Boolean(full.kidsComingSoon),
         supportEmail: full.supportEmail,

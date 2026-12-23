@@ -188,7 +188,7 @@ cmsRouter.get(['/settings', '/cms/settings', '/admin/settings', '/admin/cms/sett
         standardShippingFee: full.standardShippingFee,
         codFee: full.codFee,
         currency: full.currency,
-        maintenanceMode: full.maintenanceMode,
+        maintenanceMode: false,
         twinComboEnabled: full.twinComboEnabled !== false,
         kidsComingSoon: Boolean(full.kidsComingSoon),
         supportEmail: full.supportEmail,

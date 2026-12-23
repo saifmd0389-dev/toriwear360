@@ -124,12 +124,6 @@ export const SettingsView: React.FC = () => {
     updateSettings(form);
   };
 
-  const handleToggleMaintenance = (targetValue?: boolean) => {
-    const nextVal = typeof targetValue === 'boolean' ? targetValue : !form.maintenanceMode;
-    setForm((prev) => ({ ...prev, maintenanceMode: nextVal }));
-    updateSettings({ maintenanceMode: nextVal });
-  };
-
   const handleToggleTwinCombo = (targetValue?: boolean) => {
     const current = form.twinComboEnabled !== false;
     const nextVal = typeof targetValue === 'boolean' ? targetValue : !current;
@@ -738,72 +732,6 @@ export const SettingsView: React.FC = () => {
                   {form.kidsComingSoon ? 'Coming Soon ON — Click to Disable' : 'Coming Soon OFF — Click to Enable'}
                 </button>
               </div>
-            </div>
-          </div>
-
-          {/* Section 5: Maintenance Mode */}
-          <div
-            onClick={() => handleToggleMaintenance()}
-            className={`p-4 sm:p-5 rounded-2xl border transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 select-none ${
-              form.maintenanceMode
-                ? 'bg-red-950/40 border-red-600/70 shadow-lg shadow-red-950/50'
-                : 'bg-[#14141c] border-neutral-800 hover:border-neutral-700'
-            }`}
-          >
-            <div className="flex items-start sm:items-center gap-3">
-              <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  form.maintenanceMode ? 'bg-red-600/20 text-red-400 border border-red-500/30' : 'bg-neutral-800 text-neutral-400'
-                }`}
-              >
-                <Lock className="w-5 h-5" />
-              </div>
-
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-white text-sm">Storefront Maintenance Mode</span>
-                  <span
-                    className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
-                      form.maintenanceMode
-                        ? 'bg-red-600 text-white animate-pulse'
-                        : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                    }`}
-                  >
-                    {form.maintenanceMode ? 'LOCKED: "DROPPING SOON" ACTIVE' : 'LIVE ONLINE: PUBLIC'}
-                  </span>
-                </div>
-                <div className="text-[11px] text-neutral-400 mt-0.5">
-                  When enabled, customer storefront displays <strong className="text-neutral-200">&ldquo;Dropping Soon / Upgrades in Progress&rdquo;</strong>.
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between sm:justify-end gap-3 self-end sm:self-auto shrink-0" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(form.maintenanceMode)}
-                onClick={() => handleToggleMaintenance()}
-                className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  form.maintenanceMode ? 'bg-red-600' : 'bg-neutral-700'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                    form.maintenanceMode ? 'translate-x-6' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-
-              <input
-                type="checkbox"
-                id="storefront-maintenance-checkbox"
-                checked={Boolean(form.maintenanceMode)}
-                onChange={(e) => handleToggleMaintenance(e.target.checked)}
-                className="rounded bg-neutral-900 border-red-700 text-red-600 focus:ring-red-500 w-5 h-5 cursor-pointer ml-1"
-                aria-label="Toggle Storefront Maintenance Mode"
-              />
             </div>
           </div>
         </form>

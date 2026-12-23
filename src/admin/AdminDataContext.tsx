@@ -214,7 +214,6 @@ interface AdminDataContextType {
   toggleStaffStatus: (userId: string) => void;
 
   updateSettings: (newSettings: Partial<StoreSettings>) => void;
-  toggleMaintenanceMode: () => void;
 
   markNotificationAsRead: (id: string) => void;
   markAllNotificationsRead: () => void;
@@ -2515,42 +2514,6 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
-  const toggleMaintenanceMode = async () => {
-    const nextState = !settingsRef.current.maintenanceMode;
-    const updated = { ...settingsRef.current, maintenanceMode: nextState };
-    settingsRef.current = updated;
-    setSettings(updated);
-    try {
-      safeLocalStorageSet('tori_admin_settings', updated);
-      window.dispatchEvent(new CustomEvent('tori_settings_updated', { detail: updated }));
-    } catch {}
-
-    const token = getSessionToken();
-    try {
-      const res = await fetch('/api/v1/admin/cms/settings', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}`, 'x-session-token': token } : {}),
-        },
-        body: JSON.stringify({ maintenanceMode: nextState }),
-      });
-      if (res.status === 401) {
-        window.dispatchEvent(new CustomEvent('tori-admin-session-expired'));
-        return;
-      }
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        showToast(json.error || `Failed to persist maintenance mode (${res.status})`);
-        return;
-      }
-      logAction('MAINTENANCE_TOGGLED', 'Storefront System', `Maintenance mode ${nextState ? 'ACTIVATED' : 'DEACTIVATED'}`);
-      showToast(`Maintenance mode is now ${nextState ? 'ACTIVE ("Dropping Soon")' : 'OFF (Live Online)'}.`);
-    } catch (err: any) {
-      showToast(err?.message || 'Failed to persist maintenance mode.');
-    }
-  };
-
   // Notifications
   const markNotificationAsRead = (id: string) => {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
@@ -2763,7 +2726,6 @@ export const AdminDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         toggleStaffStatus,
 
         updateSettings,
-        toggleMaintenanceMode,
 
         markNotificationAsRead,
         markAllNotificationsRead,

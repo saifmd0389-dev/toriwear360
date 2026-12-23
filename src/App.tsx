@@ -46,7 +46,6 @@ import { ProductCompareModal } from './components/ProductCompareModal';
 import { RecentlyViewedSection } from './components/RecentlyViewedSection';
 import { SupportFloatingWidget } from './components/SupportFloatingWidget';
 import { ContactSupportModal } from './components/ContactSupportModal';
-import { StorefrontMaintenanceScreen } from './components/StorefrontMaintenanceScreen';
 import { CmsPromoBanner } from './components/CmsPromoBanner';
 import { CustomPngDesignModal, CustomDesignCartSubmission } from './components/CustomPngDesignModal';
 import { useCustomerAuth } from './context/CustomerAuthContext';
@@ -137,17 +136,7 @@ export default function App() {
     return false;
   });
 
-  // --- Storefront Maintenance Mode & Feature Launch Flags ---
-  const [isMaintenanceMode, setIsMaintenanceMode] = useState<boolean>(() => {
-    try {
-      const stored = localStorage.getItem('tori_admin_settings');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        return Boolean(parsed.maintenanceMode);
-      }
-    } catch {}
-    return false;
-  });
+  // --- Feature Launch Flags ---
 
   const [twinComboEnabled, setTwinComboEnabled] = useState<boolean>(() => {
     try {
@@ -175,7 +164,7 @@ export default function App() {
 
   const [isCustomPrintOpen, setIsCustomPrintOpen] = useState<boolean>(false);
 
-  // Sync maintenance mode & feature launch flags on storage / custom events
+  // Sync feature launch flags on storage / custom events
   useEffect(() => {
     const handleSettingsSync = (e?: any) => {
       try {
@@ -184,9 +173,6 @@ export default function App() {
         }
         const payload = e?.detail && typeof e.detail === 'object' ? e.detail : null;
         if (payload) {
-          if (typeof payload.maintenanceMode === 'boolean') {
-            setIsMaintenanceMode(payload.maintenanceMode);
-          }
           if (typeof payload.twinComboEnabled === 'boolean') {
             setTwinComboEnabled(payload.twinComboEnabled);
           }
@@ -198,7 +184,6 @@ export default function App() {
         const stored = localStorage.getItem('tori_admin_settings');
         if (stored) {
           const parsed = JSON.parse(stored);
-          setIsMaintenanceMode(Boolean(parsed.maintenanceMode));
           if (parsed.twinComboEnabled !== undefined) {
             setTwinComboEnabled(Boolean(parsed.twinComboEnabled));
           }
@@ -246,9 +231,6 @@ export default function App() {
     fetchStoreSettingsFromServer()
       .then((data) => {
         if (!isMounted || !data) return;
-        if (typeof data.maintenanceMode === 'boolean') {
-          setIsMaintenanceMode(data.maintenanceMode);
-        }
         if (typeof data.twinComboEnabled === 'boolean') {
           setTwinComboEnabled(data.twinComboEnabled);
         }
@@ -1491,7 +1473,7 @@ export default function App() {
       codFee: 50,
       orderPrefix: 'TORI-',
     };
-  }, [isMaintenanceMode]);
+  }, []);
 
   const freeThreshold = storeSettings?.freeShippingThreshold ?? 999;
   const standardFee = storeSettings?.standardShippingFee ?? 79;
@@ -1576,16 +1558,6 @@ export default function App() {
       return;
     }
 
-    if (isMaintenanceMode) {
-      updateSeoTags({
-        title: 'Dropping Soon | TORI-WEAR Anime Streetwear',
-        description: 'TORI-WEAR storefront is preparing the next limited anime streetwear drop.',
-        canonicalPath: '/',
-        robots: 'noindex, nofollow',
-      });
-      return;
-    }
-
     if (selectedProductDetail) {
       const slug = getProductSlug(selectedProductDetail);
       updateSeoTags({
@@ -1665,7 +1637,6 @@ export default function App() {
     });
   }, [
     isAdminView,
-    isMaintenanceMode,
     selectedProductDetail,
     selectedCategorySlug,
     activeDepartment,
@@ -1687,11 +1658,6 @@ export default function App() {
         }} 
       />
     );
-  }
-
-  // If Storefront Maintenance Mode is active, render only the customer Dropping Soon page
-  if (isMaintenanceMode) {
-    return <StorefrontMaintenanceScreen />;
   }
 
   const totalCartCount = (cartItems || []).reduce(
