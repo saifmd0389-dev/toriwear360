@@ -48,20 +48,18 @@ try {
       console.log(`[DATABASE] MySQL PrismaClient successfully initialized (${resolvedConfig.source}).`);
     } else {
       if (process.env.NODE_ENV === 'production') {
-        throw new Error(
-          'FATAL_PRODUCTION_DATABASE_ERROR: Production environment requires MySQL credentials (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD) or a mysql:// DATABASE_URL.'
+        console.error(
+          '[DATABASE] Production environment requires MySQL credentials (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD) or a mysql:// DATABASE_URL. /ready will return 503 until configured.'
         );
+      } else {
+        console.log('[DATABASE] MySQL credentials not configured for local dev. Running in safe repository fallback mode.');
       }
-      console.log('[DATABASE] MySQL credentials not configured for local dev. Running in safe repository fallback mode.');
     }
   }
 } catch (err: any) {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error(
-      `FATAL_PRODUCTION_DATABASE_ERROR: ${err?.message || 'Prisma client not generated or MySQL connection failed.'}`
-    );
-  }
-  console.log('[DATABASE] PrismaClient runtime adapter note:', err?.message || 'Prisma client not yet generated.');
+  console.error(
+    `[DATABASE] PrismaClient initialization error: ${err?.message || 'Prisma client not generated or MySQL connection failed.'}`
+  );
 }
 
 export const txStorage = new AsyncLocalStorage<any>();

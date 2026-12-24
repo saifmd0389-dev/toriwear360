@@ -1107,19 +1107,6 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 // 9. VITE OR STATIC PROD MIDDLEWARE & SERVER STARTUP
 // ==========================================
 async function startServer() {
-  const mysqlReady = await ensureMySqlSchemaInitialized();
-  const dbReady = mysqlReady || Boolean(getPrismaClient());
-
-  if (dbReady) {
-    await seedCatalogIfEmpty();
-    await Promise.allSettled([
-      authStore.ensureProductionBootstrap(),
-      authStore.hydrateSessionsFromDb(),
-      userStore.hydratePermissionsFromDb(),
-      paymentConfigService.syncToDatabase(),
-    ]);
-  }
-
   const httpServer = http.createServer(app);
 
   // Initialize Realtime WebSocket & WebRTC Signaling
@@ -1240,7 +1227,24 @@ async function startServer() {
 
   httpServer.listen(port, host, () => {
     console.log(`[TORIWEAR] Enterprise Platform server & WebSocket running on http://${host}:${port}`);
-    mediaCleanupService.startBackgroundSweeper();
+    void (async () => {
+      try {
+        const mysqlReady = await ensureMySqlSchemaInitialized();
+        if (mysqlReady) {
+          await seedCatalogIfEmpty();
+          await Promise.allSettled([
+            authStore.ensureProductionBootstrap(),
+            authStore.hydrateSessionsFromDb(),
+            userStore.hydratePermissionsFromDb(),
+            paymentConfigService.syncToDatabase(),
+          ]);
+        }
+      } catch (initErr: any) {
+        console.warn('[SERVER] Background database initialization note:', initErr?.message || initErr);
+      } finally {
+        mediaCleanupService.startBackgroundSweeper();
+      }
+    })();
   });
 
   const shutdown = async (signal: string) => {

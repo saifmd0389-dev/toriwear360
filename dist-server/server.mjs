@@ -413,20 +413,18 @@ var init_prisma = __esm({
           console.log(`[DATABASE] MySQL PrismaClient successfully initialized (${resolvedConfig.source}).`);
         } else {
           if (process.env.NODE_ENV === "production") {
-            throw new Error(
-              "FATAL_PRODUCTION_DATABASE_ERROR: Production environment requires MySQL credentials (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD) or a mysql:// DATABASE_URL."
+            console.error(
+              "[DATABASE] Production environment requires MySQL credentials (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD) or a mysql:// DATABASE_URL. /ready will return 503 until configured."
             );
+          } else {
+            console.log("[DATABASE] MySQL credentials not configured for local dev. Running in safe repository fallback mode.");
           }
-          console.log("[DATABASE] MySQL credentials not configured for local dev. Running in safe repository fallback mode.");
         }
       }
     } catch (err) {
-      if (process.env.NODE_ENV === "production") {
-        throw new Error(
-          `FATAL_PRODUCTION_DATABASE_ERROR: ${err?.message || "Prisma client not generated or MySQL connection failed."}`
-        );
-      }
-      console.log("[DATABASE] PrismaClient runtime adapter note:", err?.message || "Prisma client not yet generated.");
+      console.error(
+        `[DATABASE] PrismaClient initialization error: ${err?.message || "Prisma client not generated or MySQL connection failed."}`
+      );
     }
     txStorage = new AsyncLocalStorage();
     prismaTestOverride = null;
@@ -37283,17 +37281,6 @@ app.use((err, req, res, next) => {
   return;
 });
 async function startServer() {
-  const mysqlReady = await ensureMySqlSchemaInitialized();
-  const dbReady = mysqlReady || Boolean(getPrismaClient());
-  if (dbReady) {
-    await seedCatalogIfEmpty();
-    await Promise.allSettled([
-      authStore.ensureProductionBootstrap(),
-      authStore.hydrateSessionsFromDb(),
-      userStore.hydratePermissionsFromDb(),
-      paymentConfigService.syncToDatabase()
-    ]);
-  }
   const httpServer = http.createServer(app);
   setupRealtimeWebSocket(httpServer);
   const serverAdminPath = resolveConfiguredAdminPath();
@@ -37386,7 +37373,24 @@ async function startServer() {
   });
   httpServer.listen(port, host, () => {
     console.log(`[TORIWEAR] Enterprise Platform server & WebSocket running on http://${host}:${port}`);
-    mediaCleanupService.startBackgroundSweeper();
+    void (async () => {
+      try {
+        const mysqlReady = await ensureMySqlSchemaInitialized();
+        if (mysqlReady) {
+          await seedCatalogIfEmpty();
+          await Promise.allSettled([
+            authStore.ensureProductionBootstrap(),
+            authStore.hydrateSessionsFromDb(),
+            userStore.hydratePermissionsFromDb(),
+            paymentConfigService.syncToDatabase()
+          ]);
+        }
+      } catch (initErr) {
+        console.warn("[SERVER] Background database initialization note:", initErr?.message || initErr);
+      } finally {
+        mediaCleanupService.startBackgroundSweeper();
+      }
+    })();
   });
   const shutdown = async (signal) => {
     console.log(`[SERVER] Received ${signal}. Draining connections and shutting down gracefully...`);
